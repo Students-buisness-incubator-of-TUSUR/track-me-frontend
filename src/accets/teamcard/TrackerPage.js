@@ -12,9 +12,17 @@ import { orderTrackerTeams } from "./trackerTeamOrder";
 import TrackerInactiveSwitch from "./TrackerInactiveSwitch";
 import { getPrimaryTeamStream, getTeamCardSortQuery } from "../../services/teamCardOrder";
 
-const isTrackerScopedView = (role, selectedUsername) =>
-    role === "TRACKER" ||
-    ((role === "ADMIN" || role === "SUPER_ADMIN") && Boolean(selectedUsername));
+const getTeamListViews = (role, selectedUsername, showAllCards) => {
+    const admin = role === "ADMIN" || role === "SUPER_ADMIN";
+    const trackerScopedView = role === "TRACKER" || (admin && Boolean(selectedUsername));
+    const serverOrderedTeams = admin && !trackerScopedView;
+    return {
+        trackerScopedView,
+        serverOrderedTeams,
+        allTeamsView: serverOrderedTeams && showAllCards,
+        streamTeamsView: serverOrderedTeams && !showAllCards,
+    };
+};
 
 function TrackerPage({ showAllCards: showAllCardsProp = false }) {
     const [cards, setCards] = useState([]);
@@ -38,10 +46,8 @@ function TrackerPage({ showAllCards: showAllCardsProp = false }) {
 const location = useLocation();
 const showAllCards = showAllCardsProp || location.pathname === "/all-team-cards";
 const selectedTrackerUsername = searchParams.get("username");
-const trackerScopedView = isTrackerScopedView(userRole, selectedTrackerUsername);
-const serverOrderedTeams = !trackerScopedView && (userRole === "ADMIN" || userRole === "SUPER_ADMIN");
-const allTeamsView = serverOrderedTeams && showAllCards;
-const streamTeamsView = serverOrderedTeams && !showAllCards;
+const { trackerScopedView, serverOrderedTeams, allTeamsView, streamTeamsView } =
+    getTeamListViews(userRole, selectedTrackerUsername, showAllCards);
 const [showMyTeamsOnly, setShowMyTeamsOnly] = useState(false);
 const [showInactiveStreams, setShowInactiveStreams] = useState(false);
 const [page, setPage] = useState(0);

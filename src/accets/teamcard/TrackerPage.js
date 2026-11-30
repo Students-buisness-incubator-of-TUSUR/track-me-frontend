@@ -16,9 +16,6 @@ const isTrackerScopedView = (role, selectedUsername) =>
     role === "TRACKER" ||
     ((role === "ADMIN" || role === "SUPER_ADMIN") && Boolean(selectedUsername));
 
-const isAllTeamsView = (showAllCards, trackerScopedView, role) =>
-    showAllCards && !trackerScopedView && (role === "ADMIN" || role === "SUPER_ADMIN");
-
 function TrackerPage({ showAllCards: showAllCardsProp = false }) {
     const [cards, setCards] = useState([]);
     const [streamImages, setStreamImages] = useState({});
@@ -42,7 +39,9 @@ const location = useLocation();
 const showAllCards = showAllCardsProp || location.pathname === "/all-team-cards";
 const selectedTrackerUsername = searchParams.get("username");
 const trackerScopedView = isTrackerScopedView(userRole, selectedTrackerUsername);
-const allTeamsView = isAllTeamsView(showAllCards, trackerScopedView, userRole);
+const serverOrderedTeams = !trackerScopedView && (userRole === "ADMIN" || userRole === "SUPER_ADMIN");
+const allTeamsView = serverOrderedTeams && showAllCards;
+const streamTeamsView = serverOrderedTeams && !showAllCards;
 const [showMyTeamsOnly, setShowMyTeamsOnly] = useState(false);
 const [showInactiveStreams, setShowInactiveStreams] = useState(false);
 const [page, setPage] = useState(0);
@@ -180,7 +179,7 @@ const [currentFilters, setCurrentFilters] = useState([]);
             : `${backendHost}/api/v1/team-cards`;
     }, [userRole, backendHost]);
 
-    const sortParams = getTeamCardSortQuery(allTeamsView);
+    const sortParams = getTeamCardSortQuery(allTeamsView, streamTeamsView);
 
     // Функция для запроса карточек с заданными фильтрами
    const fetchCards = useCallback((filters = [], searchParams) => {
@@ -219,7 +218,7 @@ const [currentFilters, setCurrentFilters] = useState([]);
                     ? Array.from(new Map(pageCards.map((card) => [card.id, card])).values())
                     : pageCards;
                 const mappedCards = cardsArray.map(card => ({ ...card, _showFull: false }));
-                if (!trackerView && !allTeamsView) {
+                if (!trackerView && !serverOrderedTeams) {
                     mappedCards.sort((a, b) => {
                         if (a.passive && !b.passive) return 1;
                         if (!a.passive && b.passive) return -1;
@@ -237,7 +236,7 @@ const [currentFilters, setCurrentFilters] = useState([]);
             console.error("Error fetching cards:", err);
             setError(`Ошибка при загрузке карточек: ${err.message}`);
         });
-}, [userRole, username, buildTeamCardFilters, getTeamCardsEndpoint, page, trackerScopedView, allTeamsView, sortParams]);
+}, [userRole, username, buildTeamCardFilters, getTeamCardsEndpoint, page, trackerScopedView, serverOrderedTeams, sortParams]);
 
  // ✅ streamName в зависимости
 

@@ -1,7 +1,9 @@
 /** Сервер сортирует весь набор до пагинации; клиент сохраняет порядок ответа. */
-export const getTeamCardSortQuery = (allTeamsView) => allTeamsView
-    ? "sort=streamEndDate,desc"
-    : "sort=enabled,desc&sort=streams.startDate,desc&sort=averageGrade,desc&sort=name,asc";
+export const getTeamCardSortQuery = (allTeamsView, streamTeamsView) => {
+    if (allTeamsView) return "sort=streamEndDate,desc";
+    if (streamTeamsView) return "sort=teamActivity,asc";
+    return "sort=enabled,desc&sort=streams.startDate,desc&sort=averageGrade,desc&sort=name,asc";
+};
 
 /** Поток, используемый сервером для группировки старых карточек с несколькими потоками. */
 export const getPrimaryTeamStream = (card) => [...(card.streams || [])].sort((first, second) => {

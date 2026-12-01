@@ -37,7 +37,7 @@ beforeEach(() => {
 
 const response = (body) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
 
-const renderList = (role, getPage, totalPages) => {
+const renderList = (role, getPage, totalPages, route = "/all-team-cards") => {
     const user = { username: "admin", roles: [role] };
     useSelector.mockReturnValue({ user });
     global.fetch = jest.fn((url) => {
@@ -54,8 +54,8 @@ const renderList = (role, getPage, totalPages) => {
         }
         return response({ content: [] });
     });
-    return render(<MemoryRouter initialEntries={["/all-team-cards"]}>
-        <TrackerPage showAllCards />
+    return render(<MemoryRouter initialEntries={[route]}>
+        <TrackerPage />
     </MemoryRouter>);
 };
 
@@ -102,6 +102,27 @@ test.each(["ADMIN", "SUPER_ADMIN"])("%s keeps refreshed rating order from the se
         .toEqual(["zenit", "birch", "vega", "alpha", "omega"]));
     expect(teamRequests().every(([url]) =>
         new URL(url).searchParams.getAll("sort").join() === "streamEndDate,desc")).toBe(true);
+});
+
+test.each(["ADMIN", "SUPER_ADMIN"])("%s keeps the selected stream's order across pages", async (role) => {
+    localStorage.setItem("streamName", streams[0].name);
+    const pages = [[team("birch", "Берёза", 0.9), team("alpha", "Alpha", 0.9), team("zenit", "Зенит", 0.75)],
+        [{ ...team("expelled", "Отчисленная команда", 0.99), passive: true }]];
+    const { container } = renderList(role, (page) => pages[page], pages.length, "/team-cards");
+
+    await screen.findByText("Alpha");
+    expect(renderedIds(container)).toEqual(["birch", "alpha", "zenit"]);
+
+    fireEvent.click(container.querySelector(".Stream-footer-button-4"));
+    await screen.findByText("Отчисленная команда");
+    expect(renderedIds(container)).toEqual(["expelled"]);
+
+    for (const [url, request] of teamRequests()) {
+        expect(new URL(url).searchParams.getAll("sort")).toEqual(["teamActivity,asc"]);
+        expect(JSON.parse(request.body).filters).toContainEqual({
+            fieldName: "streams.name", type: "EQ", value: streams[0].name,
+        });
+    }
 });
 
 test("a legacy team displays the same primary stream used for grouping", async () => {

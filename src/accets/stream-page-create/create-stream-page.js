@@ -20,6 +20,10 @@ export default function CreateStream() {
     startDate,
     endDate,
     trackStartDate,
+    trackingStages,
+    addTrackingStage,
+    updateTrackingStage,
+    removeTrackingStage,
     meetingsCount,
     customMeetingsCount,
     showCheckboxes2,
@@ -199,36 +203,54 @@ export default function CreateStream() {
                 maxLength={50}
               />
             </div>
-            <div className='create-stream_input-cont'>
-              <label>Дата начала:</label>
-              <input
-                className='create-stream_input-cont-input'
-                type="date"
-                name="startDate"
-                value={startDate}
-                onChange={handleStartDateChange}
-              />
-            </div>
-            <div className='create-stream_input-cont'>
-              <label>Дата конца:</label>
-              <input
-                className='create-stream_input-cont-input'
-                type="date"
-                name="endDate"
-                value={endDate}
-                onChange={handleEndDateChange}
-              />
-            </div>
-            <div className='create-stream_input-cont'>
-              <label>Дата начала трекшен-митинга:</label>
-              <input
-                className='create-stream_input-cont-input'
-                type="date"
-                name="trackStartDate"
-                value={trackStartDate}
-                onChange={handleTrackStartDateChange}
-              />
-            </div>
+            <fieldset className="create-stream_date-group">
+              <legend>Период потока</legend>
+              <div className="create-stream_dates">
+                <label>
+                  Начало
+                  <input type="date" name="startDate" value={startDate} onChange={handleStartDateChange} />
+                </label>
+                <label>
+                  Окончание
+                  <input type="date" name="endDate" value={endDate} onChange={handleEndDateChange} />
+                </label>
+              </div>
+            </fieldset>
+            <fieldset className="create-stream_date-group">
+              <legend>Этапы трекинга</legend>
+              {trackingStages === null && (
+                <div className="create-stream_dates">
+                  <label>
+                    Дата начала трекшен-митинга
+                    <input type="date" value={trackStartDate} onChange={handleTrackStartDateChange} />
+                  </label>
+                </div>
+              )}
+              {trackingStages?.map((stage, index) => (
+                <fieldset key={stage.id} className="create-stream_stage">
+                  <legend>Этап {index + 1}</legend>
+                  <div className="create-stream_dates">
+                    <label>
+                      Начало этапа
+                      <input type="date" min={startDate} max={endDate} value={stage.startDate}
+                        onChange={event => updateTrackingStage(stage.id, 'startDate', event.target.value)} />
+                    </label>
+                    <label>
+                      Окончание этапа
+                      <input type="date" min={stage.startDate || startDate} max={endDate} value={stage.endDate}
+                        onChange={event => updateTrackingStage(stage.id, 'endDate', event.target.value)} />
+                    </label>
+                  </div>
+                  <button type="button" className="create-stream_stage-button"
+                    onClick={() => removeTrackingStage(stage.id)}>
+                    Удалить этап {index + 1}
+                  </button>
+                </fieldset>
+              ))}
+              <button type="button" className="create-stream_stage-button" onClick={addTrackingStage}>
+                Добавить этап
+              </button>
+            </fieldset>
             <div className='create-stream_input-cont'>
               <label>Количество встреч:</label>
               <CustomSelect

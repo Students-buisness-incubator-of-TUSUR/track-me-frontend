@@ -56,6 +56,17 @@ describe('CreateStream Component', () => {
   });
 
   // Test line 7: useNavigate hook
+  test('shows optional tracking stages and lets the user add a stage', () => {
+    const addTrackingStage = jest.fn();
+    useStreamForm.mockReturnValue({ ...mockUseStreamForm, trackingStages: [], addTrackingStage });
+    render(<CreateStream />);
+
+    expect(screen.getByRole('group', { name: 'Период потока' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Начало этапа')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить этап' }));
+    expect(addTrackingStage).toHaveBeenCalledTimes(1);
+  });
+
   test('should initialize useNavigate hook', () => {
     render(<CreateStream />);
     expect(useNavigate).toHaveBeenCalled();

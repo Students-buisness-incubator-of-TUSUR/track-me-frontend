@@ -40,6 +40,25 @@ test('keeps the modal open on server failure and supports correcting current pas
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(screen.getByLabelText('Новый пароль')).toHaveValue('new-test-456');
 });
+
+test.each([
+  { ok: true, redirected: true },
+  { ok: true, headers: new Headers({ 'Content-Type': 'text/html; charset=UTF-8' }) },
+])('does not announce success when the session redirects to a login page: %j', async response => {
+  fetch.mockResolvedValueOnce(response);
+  open(); fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Изменить пароль' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Сессия истекла');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.queryByText('Пароль изменён')).not.toBeInTheDocument();
+});
+
+test('accepts a successful empty backend response without requiring JSON', async () => {
+  fetch.mockResolvedValueOnce({ ok: true, status: 204, headers: new Headers() });
+  open(); fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Изменить пароль' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Пароль изменён');
+});
 test('does not send duplicate requests and clears secrets on cancel', async () => {
   let resolve;
   fetch.mockImplementation(() => new Promise(done => { resolve = done; }));

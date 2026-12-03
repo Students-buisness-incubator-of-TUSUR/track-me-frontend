@@ -42,6 +42,9 @@ export default function PasswordChange({ username }) {
         body: new URLSearchParams({ oldPassword: values.oldPassword, newPassword: values.newPassword }),
       });
       if (!response.ok) throw new Error(response.status === 401 ? 'Сессия истекла. Войдите ещё раз.' : 'Не удалось изменить пароль. Проверьте текущий пароль и попробуйте ещё раз.');
+      if (response.redirected || response.headers?.get('Content-Type')?.toLowerCase().includes('text/html')) {
+        throw new Error('Сессия истекла. Войдите ещё раз.');
+      }
       setOpen(false);
       setValues({ oldPassword: '', newPassword: '', repeated: '' });
       setVisible(false);

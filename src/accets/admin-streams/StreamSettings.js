@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import CreateStream from '../stream-page-create/create-stream-page';
 import Dialog from '../app-shell/Dialog';
 import { backendURLBackend } from '../../services/constants';
 import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
 import { fetchStreams, fetchTeams } from '../../services/requests';
 import { readAllPages } from '../../services/read-all-pages';
-import { Link } from 'react-router-dom';
 import { useTeamEntryState } from '../../utils/team-navigation';
 
 export default function StreamSettings({ stream }) {
@@ -47,7 +46,7 @@ export default function StreamSettings({ stream }) {
         .some(item => String(item.id) === String(stream.id));
       if (remains) throw new Error('Запрос отправлен, но удаление не подтверждено. Обновите список потоков.');
       navigate('/streams');
-    } catch (failure) { setError(failure.message || 'Не удалось удалить поток'); }
+    } catch (error_) { setError(error_.message || 'Не удалось удалить поток'); }
     finally { saving.current = false; setBusy(false); }
   }
   return <div className="tm-stream-settings">
@@ -58,7 +57,7 @@ export default function StreamSettings({ stream }) {
     {open && <Dialog title={step === 1 ? 'Удалить поток?' : 'Удалить поток навсегда?'} onClose={close}>
       <div className="tm-stream-confirm"><p><strong>{stream.name}</strong></p><p>Шаг {step} из 2</p>
         <p>Это необратимое действие. Данные потока могут быть удалены вместе со связанными записями.</p>
-        {checking && <p role="status">Проверяем команды потока…</p>}
+        {checking && <output>Проверяем команды потока…</output>}
         {attached?.length > 0 && <><p>В потоке есть команды. Удалите или перепривяжите их перед удалением потока.</p><ul>{attached.map(team => <li key={team.id}><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link></li>)}</ul></>}
         {step === 2 && <label>Введите название потока для подтверждения<input autoComplete="off" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={busy} /></label>}
         {error && <p role="alert" className="tm-stream-action-error">{error}</p>}

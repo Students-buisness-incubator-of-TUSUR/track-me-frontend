@@ -14,7 +14,7 @@ export default function OrganizationWorkspace({ organization }) {
     let active = true;
     setData(null); setError(''); setStreamId(''); setQuery(''); setPage(0);
     loadOrganizationWorkspace(organization.id).then(result => { if (active) setData(result); })
-      .catch(failure => { if (active) setError(failure.message); });
+      .catch(error_ => { if (active) setError(error_.message); });
     return () => { active = false; };
   }, [organization.id, attempt]);
   const teams = useMemo(() => (data?.teams || []).filter(team => (!streamId || team.streams?.some(stream => stream.id === streamId)) &&

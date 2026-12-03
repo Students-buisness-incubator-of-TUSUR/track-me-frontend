@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { meetingEntryState } from '../../utils/team-navigation';
-import { useTeamEntryState } from '../../utils/team-navigation';
+import { meetingEntryState, useTeamEntryState } from '../../utils/team-navigation';
+import { readAllPages } from '../../services/read-all-pages';
 import AppShell from '../app-shell/AppShell';
 import Dialog from '../app-shell/Dialog';
 import TrackerIcon from '../app-shell/TrackerIcon';
@@ -30,21 +30,15 @@ export async function loadTrackerDashboard() {
   // ponytail: one paginated request per team is acceptable for current tracker workloads;
   // replace this fan-out with a tracker-wide meetings endpoint as team counts grow.
   const groups = await Promise.all(teams.map(async team => {
-    const meetings = [];
-    let page = 0;
-    let totalPages = 1;
-    while (page < totalPages) {
+    const meetings = await readAllPages(page => {
       const url = new URL(`${backendURLMeeting}/api/v1/meetings`);
       url.searchParams.set('teamCardId', team.id);
       url.searchParams.set('page', page);
       url.searchParams.set('size', 100);
       url.searchParams.append('sort', 'startDate,desc');
-      const data = await readPage(await fetch(url.toString(), { credentials: 'include' }));
-      meetings.push(...(data.content || []).map(meeting => ({ ...meeting, teamId: team.id, teamName: team.name, team })));
-      totalPages = data.page?.totalPages || 1;
-      page += 1;
-    }
-    return meetings;
+      return fetch(url.toString(), { credentials: 'include' });
+    });
+    return meetings.map(meeting => ({ ...meeting, teamId: team.id, teamName: team.name, team }));
   }));
   return { teams, meetings: groups.flat() };
 }
@@ -88,11 +82,12 @@ function MeetingRow({ meeting, pending = false, today = false }) {
   const href = `/meeting/${meeting.id}?teamId=${encodeURIComponent(meeting.teamId)}`;
   const room = meeting.roomLink || meeting.team?.meetingRoomLink;
   const roomLink = /^https?:\/\//i.test(room || '') ? room : null;
+  const maximumLabel = maximum ? ` из ${maximum}` : '';
   return <article className="tm-meeting-row">
     <div className="tm-meeting-copy">
       <h3>{!today && shortDate(start, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · '}
         {shortDate(start, { hour: '2-digit', minute: '2-digit' })} · {meeting.teamName}</h3>
-      <p>{meeting.number && `Встреча ${meeting.number}${maximum ? ` из ${maximum}` : ''}`}
+      <p>{meeting.number && `Встреча ${meeting.number}${maximumLabel}`}
         {status && <> · <span className={`tm-sidebar-status tm-sidebar-status-${statusCode}`}><TrackerIcon name={statusCode} />статус команды: {status}</span></>}</p>
       {pending && <p className="tm-meeting-deadline">Заполнить до {shortDate(new Date(start.getTime() + 3 * DAY), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>}
     </div>
@@ -148,34 +143,11 @@ export default function TrackerMeetingsPage() {
     return true;
   });
 
-  return <AppShell role="TRACKER" reportCount={grouped.pending.length}>
-    <div className="tm-page-heading">
-      <div><h1><TrackerIcon name="calendar" />Мои встречи</h1><p>{tab === 'upcoming' ? weekLabel : 'Все прошедшие встречи с вашими командами'}</p></div>
-      <button className="tm-button tm-button-secondary" type="button" onClick={() => setTeamChoiceOpen(true)}><TrackerIcon name="plus" />Запланировать встречу</button>
-    </div>
-    <div className="tm-tabs" role="tablist" aria-label="Период встреч" onKeyDown={event => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault();
-      const next = event.key === 'Home' ? 'upcoming' : event.key === 'End' ? 'past' : tab === 'upcoming' ? 'past' : 'upcoming';
-      setTab(next);
-      event.currentTarget.querySelector(`#tm-${next}-tab`)?.focus();
-    }}>
-      <button id="tm-upcoming-tab" type="button" role="tab" tabIndex={tab === 'upcoming' ? 0 : -1} aria-controls="tm-meeting-period" aria-selected={tab === 'upcoming'} onClick={() => setTab('upcoming')}>Предстоящие</button>
-      <button id="tm-past-tab" type="button" role="tab" tabIndex={tab === 'past' ? 0 : -1} aria-controls="tm-meeting-period" aria-selected={tab === 'past'} onClick={() => setTab('past')}>Прошедшие{!loading && !error && grouped.past.length > 0 ? ` · ${grouped.past.length}` : ''}
-        {!loading && !error && grouped.pending.length > 0 && <span className="tm-tab-pending" aria-label={`Ждут отчёта: ${grouped.pending.length}`}>{grouped.pending.length}</span>}</button>
-    </div>
-    {!loading && !error && tab === 'upcoming' && grouped.pending.length > 0 &&
-      <aside className="tm-report-alert" role="status">
-        <span className="tm-report-alert-icon"><TrackerIcon name="document" /></span>
-        <div><strong>Требуется отчёт по {grouped.pending.length} {new Intl.PluralRules('ru-RU').select(grouped.pending.length) === 'one' ? 'прошедшей встрече' : 'прошедшим встречам'}</strong>
-          <p>Заполните отчёты по прошедшим встречам.</p></div>
-        <button className="tm-button tm-button-primary" type="button" onClick={() => { setTab('past'); setPastFilter('pending'); }}><TrackerIcon name="arrow" />Заполнить отчёты</button>
-      </aside>}
-    <div id="tm-meeting-period" role="tabpanel" aria-labelledby={tab === 'upcoming' ? 'tm-upcoming-tab' : 'tm-past-tab'}>
-    {loading ? <div className="tm-skeleton-grid" role="status" aria-label="Загрузка встреч"><div /><div /></div>
-      : error ? <EmptyState title="Не получилось загрузить встречи" description="Проверьте интернет и попробуйте ещё раз."
-          action={<button className="tm-button tm-button-primary" type="button" onClick={retry}>Повторить</button>} />
-      : tab === 'upcoming' ? <div className="tm-columns">
+  function renderMeetings() {
+    if (loading) return <output className="tm-skeleton-grid" aria-label="Загрузка встреч"><div /><div /></output>;
+    if (error) return <EmptyState title="Не получилось загрузить встречи" description="Проверьте интернет и попробуйте ещё раз."
+          action={<button className="tm-button tm-button-primary" type="button" onClick={retry}>Повторить</button>} />;
+    if (tab === 'upcoming') return <div className="tm-columns">
         <div className="tm-meetings-list">
           {grouped.today.length > 0 && <section className="tm-panel"><h2>Сегодня, {shortDate(now, { weekday: 'short', day: 'numeric', month: 'long' })}</h2>
             {grouped.today.map(meeting => <MeetingRow key={meeting.id} meeting={meeting} today />)}</section>}
@@ -190,14 +162,16 @@ export default function TrackerMeetingsPage() {
             const meetings = dashboard.meetings.filter(item => item.teamId === team.id);
             const completed = meetings.filter(item => item.status === 'FINALLY_COMPLETED' || item.status === 'COMPLETED').length;
             const pending = grouped.pending.filter(item => item.teamId === team.id).length;
+            const pendingVerb = new Intl.PluralRules('ru-RU').select(pending) === 'one' ? 'ждёт' : 'ждут';
             return <Link className="tm-team-link" to={`/teamcard/${team.id}`} state={teamNavigation} key={team.id}>
               <span className="tm-team-link-heading"><strong>{team.name}</strong>{teamStatusLabels[team.status] && <span className={`tm-sidebar-status tm-sidebar-status-${team.status}`}><TrackerIcon name={team.status} />{teamStatusLabels[team.status][0].toUpperCase() + teamStatusLabels[team.status].slice(1)}</span>}</span>
-              <small>Встречи: {team.meetingsCompletedCount ?? completed}{team.streams?.[0]?.meetingsCount ? ` из ${team.streams[0].meetingsCount}` : ''}{pending ? ` · ${pending} ${new Intl.PluralRules('ru-RU').select(pending) === 'one' ? 'ждёт' : 'ждут'} отчёта` : ''}</small>
+              <small>Встречи: {team.meetingsCompletedCount ?? completed}{team.streams?.[0]?.meetingsCount ? ` из ${team.streams[0].meetingsCount}` : ''}{pending ? ` · ${pending} ${pendingVerb} отчёта` : ''}</small>
             </Link>;
           })}
           <Link className="tm-all-teams" to="/team-cards" state={teamNavigation}>Все мои команды →</Link>
         </aside>
-      </div> : <div className="tm-past-content">
+      </div>;
+    return <div className="tm-past-content">
         <div className="tm-filters" aria-label="Фильтр прошедших встреч">
           {[['pending', 'Ждут отчёта'], ['all', 'Все'], ['completed', 'Состоялись'], ['missed', 'Не состоялись']].map(([key, label]) =>
             <button key={key} type="button" className={pastFilter === key ? 'is-active' : ''} onClick={() => setPastFilter(key)}>{label}</button>)}
@@ -205,7 +179,36 @@ export default function TrackerMeetingsPage() {
         {pastMeetings.length ? <section className="tm-panel"><h2>{pastFilter === 'pending' ? 'Отчёт ещё не заполнен' : 'Прошедшие встречи'}</h2>
           {pastMeetings.map(meeting => <MeetingRow key={meeting.id} meeting={meeting} pending={grouped.pending.includes(meeting)} />)}</section>
           : <EmptyState title={pastFilter === 'pending' ? 'Все отчёты заполнены' : 'Встреч не найдено'} description="Попробуйте другой фильтр или вернитесь к предстоящим встречам." />}
-      </div>}
+      </div>;
+  }
+
+  return <AppShell role="TRACKER" reportCount={grouped.pending.length}>
+    <div className="tm-page-heading">
+      <div><h1><TrackerIcon name="calendar" />Мои встречи</h1><p>{tab === 'upcoming' ? weekLabel : 'Все прошедшие встречи с вашими командами'}</p></div>
+      <button className="tm-button tm-button-secondary" type="button" onClick={() => setTeamChoiceOpen(true)}><TrackerIcon name="plus" />Запланировать встречу</button>
+    </div>
+    <div className="tm-tabs" role="tablist" tabIndex={0} aria-label="Период встреч" onKeyDown={event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      let next = tab === 'upcoming' ? 'past' : 'upcoming';
+      if (event.key === 'Home') next = 'upcoming';
+      if (event.key === 'End') next = 'past';
+      setTab(next);
+      event.currentTarget.querySelector(`#tm-${next}-tab`)?.focus();
+    }}>
+      <button id="tm-upcoming-tab" type="button" role="tab" tabIndex={tab === 'upcoming' ? 0 : -1} aria-controls="tm-meeting-period" aria-selected={tab === 'upcoming'} onClick={() => setTab('upcoming')}>Предстоящие</button>
+      <button id="tm-past-tab" type="button" role="tab" tabIndex={tab === 'past' ? 0 : -1} aria-controls="tm-meeting-period" aria-selected={tab === 'past'} onClick={() => setTab('past')}>Прошедшие{!loading && !error && grouped.past.length > 0 ? ` · ${grouped.past.length}` : ''}
+        {!loading && !error && grouped.pending.length > 0 && <span className="tm-tab-pending" aria-label={`Ждут отчёта: ${grouped.pending.length}`}>{grouped.pending.length}</span>}</button>
+    </div>
+    {!loading && !error && tab === 'upcoming' && grouped.pending.length > 0 &&
+      <output className="tm-report-alert">
+        <span className="tm-report-alert-icon"><TrackerIcon name="document" /></span>
+        <div><strong>Требуется отчёт по {grouped.pending.length} {new Intl.PluralRules('ru-RU').select(grouped.pending.length) === 'one' ? 'прошедшей встрече' : 'прошедшим встречам'}</strong>
+          <p>Заполните отчёты по прошедшим встречам.</p></div>
+        <button className="tm-button tm-button-primary" type="button" onClick={() => { setTab('past'); setPastFilter('pending'); }}><TrackerIcon name="arrow" />Заполнить отчёты</button>
+      </output>}
+    <div id="tm-meeting-period" role="tabpanel" aria-labelledby={tab === 'upcoming' ? 'tm-upcoming-tab' : 'tm-past-tab'}>
+    {renderMeetings()}
     </div>
     {teamChoiceOpen && <Dialog title="Выберите команду" onClose={() => setTeamChoiceOpen(false)}>
         <p>Сначала выберите команду — покажем её лимиты и свободные недели.</p>

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { loadRegistrationRequests, resolveRegistrationRequest } from '../../services/registration-requests';
 import { getPrimaryRole } from '../../utils/user-role';
 
@@ -30,7 +30,7 @@ export function RegistrationRequestsProvider({ user, children }) {
     window.addEventListener('focus', update);
     return () => window.removeEventListener('focus', update);
   }, [scope, refresh]);
-  async function perform(kind, request) {
+  const perform = useCallback(async (kind, request) => {
     if (operation.current) throw new Error('Дождитесь завершения предыдущего действия.');
     if (!scope || request.organizationId !== organizationId) throw new Error('Заявка относится к другой организации.');
     operation.current = true;
@@ -41,8 +41,8 @@ export function RegistrationRequestsProvider({ user, children }) {
         setState(previous => ({ ...previous, loading: false, error: '', requests: (previous.requests || []).filter(item => item.id !== request.id) }));
       }
     } finally { operation.current = false; }
-  }
-  const current = state.scope === scope ? state : { requests: null, error: '', loading: Boolean(scope) };
-  return <RegistrationRequestsContext.Provider value={{ ...current, scope, refresh, approve: request => perform('approve', request),
-    reject: request => perform('reject', request) }}>{children}</RegistrationRequestsContext.Provider>;
+  }, [scope, organizationId]);
+  const value = useMemo(() => ({ ...(state.scope === scope ? state : { requests: null, error: '', loading: Boolean(scope) }),
+    scope, refresh, approve: request => perform('approve', request), reject: request => perform('reject', request) }), [state, scope, refresh, perform]);
+  return <RegistrationRequestsContext.Provider value={value}>{children}</RegistrationRequestsContext.Provider>;
 }

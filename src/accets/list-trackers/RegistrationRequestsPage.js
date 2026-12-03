@@ -10,10 +10,48 @@ const roles = { TRACKER: 'Трекер', ADMIN: 'Администратор' };
 const sources = { EMAIL: 'по почте', YANDEX: 'через Яндекс' };
 
 function requestDetails(request) {
-  const date = request.submittedAt ? new Date(request.submittedAt) : new Date(NaN);
+  const date = request.submittedAt ? new Date(request.submittedAt) : new Date(Number.NaN);
   return [roles[request.requestedRole] || 'Роль не указана',
     Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace(/\.$/, ''),
     sources[request.registrationSource]].filter(Boolean).join(' · ');
+}
+
+function RequestList({ visible, busy, onReject, onApprove, onOpenReject, perform }) {
+  return <ul className="tm-registration-list">{visible.map(request => {
+                const name = request.fullName || request.username || 'Без имени';
+                const invalid = !request.id || !roles[request.requestedRole];
+                return <li key={request.id}>
+                  <div className="tm-registration-copy"><h3>{name}</h3>
+                    <p>{[request.email, request.username ? `@${request.username}` : '', request.phoneNumber].filter(Boolean).join(' · ')}</p>
+                    <p>{requestDetails(request)}{request.existingOrganizationName && <> · уже работает в «{request.existingOrganizationName}» · добавляет организацию</>}</p>
+                  </div>
+                  <div className="tm-registration-actions">
+                    <button type="button" className="tm-button tm-button-secondary" disabled={busy || invalid || typeof onReject !== 'function'}
+                      aria-label={`Отклонить заявку: ${name}`} onClick={() => onOpenReject(request)}>Отклонить</button>
+                    <button type="button" className="tm-button tm-button-primary" disabled={busy || invalid || typeof onApprove !== 'function'}
+                      aria-label={`Подтвердить заявку: ${name}`} onClick={() => perform('approve', request)}>Подтвердить</button>
+                  </div>
+                </li>;
+              })}</ul>;
+}
+
+function invokeAction(kind, callback, request, reason) {
+  if (kind === 'retry') return callback();
+  if (kind === 'reject') return callback(request, reason.trim());
+  return callback(request);
+}
+
+function RegistrationPanel({ available, loadError, loading, onRetry, busy, perform, heading, visible, pending, onApprove, onReject, openReject }) {
+  return <div className="tm-registration-panel">
+        {!available ? <div className="tm-registration-state" role={loadError ? 'alert' : 'status'}><h2>{loading ? 'Загружаем заявки…' : 'Заявки сейчас недоступны'}</h2>
+          {!loading && <><p>{loadError || 'Попробуйте позже.'}</p>{typeof onRetry === 'function' && <button type="button" className="tm-button tm-button-secondary" disabled={busy} onClick={() => perform('retry')}>Повторить</button>}</>}</div>
+          : <><h2 ref={heading} tabIndex={-1}>Ждут подтверждения <span>{visible.length}</span></h2>
+            {!visible.length ? <div className="tm-registration-state"><h3>{pending.length ? 'Нет заявок на эту роль' : 'Заявок пока нет'}</h3>
+              <p>{pending.length ? 'Выберите другую роль, чтобы увидеть остальные заявки.' : 'Здесь появятся новые заявки на регистрацию.'}</p></div>
+              : <RequestList visible={visible} busy={busy} onReject={onReject} onApprove={onApprove} onOpenReject={openReject} perform={perform} />}
+            {pending.length > 0 && typeof onApprove !== 'function' && typeof onReject !== 'function' && <p className="tm-registration-unavailable">Действия с заявками временно недоступны.</p>}
+          </>}
+      </div>;
 }
 
 // The connected adapter maps unlocked, not-yet-activated accounts to requests.
@@ -56,8 +94,7 @@ export default function RegistrationRequestsPage({ requests = null, onApprove, o
     setBusy(true);
     setError('');
     try {
-      const result = kind === 'retry' ? await callback() : kind === 'reject'
-        ? await callback(request, reason.trim()) : await callback(request);
+      const result = await invokeAction(kind, callback, request, reason);
       if (result === false || result?.ok === false) throw new Error('Не удалось обработать заявку. Попробуйте ещё раз.');
       if (!mounted.current) return;
       if (kind === 'retry') return;
@@ -68,15 +105,21 @@ export default function RegistrationRequestsPage({ requests = null, onApprove, o
       });
       setRejectedRequest(null);
       setReason('');
-      setNotice(kind === 'approve' ? 'Заявка подтверждена' : kind === 'reject' ? 'Заявка отклонена' : 'Подтверждение отменено');
+      setNotice({ approve: 'Заявка подтверждена', reject: 'Заявка отклонена', undo: 'Подтверждение отменено' }[kind]);
       setUndoRequest(kind === 'approve' && typeof onUndo === 'function' ? request : null);
       heading.current?.focus({ preventScroll: true });
-    } catch (failure) {
-      if (mounted.current) setError(failure?.message || 'Не удалось обработать заявку. Попробуйте ещё раз.');
+    } catch (error_) {
+      if (mounted.current) setError(error_?.message || 'Не удалось обработать заявку. Попробуйте ещё раз.');
     } finally {
       operation.current = false;
       if (mounted.current) setBusy(false);
     }
+  }
+
+  function openReject(request) {
+    setRejectedRequest(request);
+    setReason('');
+    setError('');
   }
 
   function closeReject() {
@@ -97,45 +140,21 @@ export default function RegistrationRequestsPage({ requests = null, onApprove, o
         <Link to="/list-trackers?tab=locked">Заблокированные</Link>
       </nav></>}
       {available && <>
-        <div className="tm-registration-role-filters" role="group" aria-label="Фильтр заявок по роли">
+        <fieldset className="tm-registration-role-filters" aria-label="Фильтр заявок по роли">
           {filters.map(([value, label]) => <button key={value} type="button" aria-pressed={roleFilter === value}
             className={roleFilter === value ? 'is-active' : ''} onClick={() => setRoleFilter(value)}>{label} · {countFor(value)}</button>)}
-        </div>
+        </fieldset>
         <label className="tm-registration-mobile-filter">Роль заявителя<SelectBox value={roleFilter} onChange={event => setRoleFilter(event.target.value)}>
           {filters.map(([value, label]) => <option key={value} value={value}>{label} · {countFor(value)}</option>)}
         </SelectBox></label>
       </>}
       {error && !rejectedRequest && <p role="alert" className="tm-registration-error">{error}</p>}
-      {notice && <div className="tm-registration-notice" role="status"><span>{notice}</span>
-        {undoRequest && typeof onUndo === 'function' && <button type="button" disabled={busy} onClick={() => perform('undo', undoRequest)}>Отменить</button>}</div>}
-      <div className="tm-registration-panel">
-        {!available ? <div className="tm-registration-state" role={loadError ? 'alert' : 'status'}><h2>{loading ? 'Загружаем заявки…' : 'Заявки сейчас недоступны'}</h2>
-          {!loading && <><p>{loadError || 'Попробуйте позже.'}</p>{typeof onRetry === 'function' && <button type="button" className="tm-button tm-button-secondary" disabled={busy} onClick={() => perform('retry')}>Повторить</button>}</>}</div>
-          : <><h2 ref={heading} tabIndex={-1}>Ждут подтверждения <span>{visible.length}</span></h2>
-            {!visible.length ? <div className="tm-registration-state"><h3>{pending.length ? 'Нет заявок на эту роль' : 'Заявок пока нет'}</h3>
-              <p>{pending.length ? 'Выберите другую роль, чтобы увидеть остальные заявки.' : 'Здесь появятся новые заявки на регистрацию.'}</p></div>
-              : <ul className="tm-registration-list">{visible.map(request => {
-                const name = request.fullName || request.username || 'Без имени';
-                const invalid = !request.id || !roles[request.requestedRole];
-                return <li key={request.id}>
-                  <div className="tm-registration-copy"><h3>{name}</h3>
-                    <p>{[request.email, request.username ? `@${request.username}` : '', request.phoneNumber].filter(Boolean).join(' · ')}</p>
-                    <p>{requestDetails(request)}{request.existingOrganizationName && <> · уже работает в «{request.existingOrganizationName}» · добавляет организацию</>}</p>
-                  </div>
-                  <div className="tm-registration-actions">
-                    <button type="button" className="tm-button tm-button-secondary" disabled={busy || invalid || typeof onReject !== 'function'}
-                      aria-label={`Отклонить заявку: ${name}`} onClick={() => { setRejectedRequest(request); setReason(''); setError(''); }}>Отклонить</button>
-                    <button type="button" className="tm-button tm-button-primary" disabled={busy || invalid || typeof onApprove !== 'function'}
-                      aria-label={`Подтвердить заявку: ${name}`} onClick={() => perform('approve', request)}>Подтвердить</button>
-                  </div>
-                </li>;
-              })}</ul>}
-            {pending.length > 0 && typeof onApprove !== 'function' && typeof onReject !== 'function' && <p className="tm-registration-unavailable">Действия с заявками временно недоступны.</p>}
-          </>}
-      </div>
+      {notice && <output className="tm-registration-notice"><span>{notice}</span>
+        {undoRequest && typeof onUndo === 'function' && <button type="button" disabled={busy} onClick={() => perform('undo', undoRequest)}>Отменить</button>}</output>}
+      <RegistrationPanel available={available} loadError={loadError} loading={loading} onRetry={onRetry} busy={busy} perform={perform} heading={heading} visible={visible} pending={pending} onApprove={onApprove} onReject={onReject} openReject={openReject} />
     </section>
     {rejectedRequest && <Dialog title="Отклонить заявку" onClose={closeReject} className="tm-registration-dialog">
-      <form onSubmit={event => { event.preventDefault(); perform('reject', rejectedRequest); }}>
+      <form onSubmit={event => { event.preventDefault(); void perform('reject', rejectedRequest); }}>
         <p>Заявитель: <strong>{rejectedRequest.fullName || rejectedRequest.username || 'Без имени'}</strong></p>
         {allowRejectionReason ? <label>Причина отклонения <span className="tm-registration-optional">(необязательно)</span>
           <textarea value={reason} onChange={event => setReason(event.target.value)} disabled={busy} rows={4} maxLength={2000} /></label> : <p>Аккаунт будет заблокирован и появится во вкладке «Заблокированные».</p>}

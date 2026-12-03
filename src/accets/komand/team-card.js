@@ -40,21 +40,27 @@ export const getCommandCountText = (count) => {
     if (count === 0) return "0 команд";
     const lastDigit = count % 10;
     const lastTwoDigits = count % 100;
-    
+
     if (lastTwoDigits >= 11 && lastTwoDigits <= 19) {
         return `${count} команд`;
     }
-    
+
     if (lastDigit === 1) {
         return `${count} команда`;
     }
-    
+
     if (lastDigit >= 2 && lastDigit <= 4) {
         return `${count} команды`;
     }
-    
+
     return `${count} команд`;
 };
+function ratingClass(grade) {
+  if (typeof grade !== 'number') return '';
+  if (grade >= 0.51) return 'team-card_rating-green';
+  if (grade >= 0.26) return 'team-card_rating-yellow';
+  return 'team-card_rating-red';
+}
 const TeamCard = () => {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -121,7 +127,7 @@ const [isTrackerDropdownOpen, setIsTrackerDropdownOpen] = useState(false);
     );
   const filteredTrackers = useMemo(() => {
   if (!trackerSearchTerm.trim()) return trackers;
-  return trackers.filter(tracker => 
+  return trackers.filter(tracker =>
     tracker.fullName?.toLowerCase().includes(trackerSearchTerm.toLowerCase()) ||
     tracker.username?.toLowerCase().includes(trackerSearchTerm.toLowerCase())
   );
@@ -211,8 +217,8 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
           const data = await res.json();
           setTrackerFullName(data.fullName || data.username || "");
         }
-      } catch (err) {
-        handleApiError(err, "загрузке ФИО трекера");
+      } catch (error) {
+        handleApiError(error, "загрузке ФИО трекера");
       }
     };
 
@@ -274,7 +280,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
     console.error(`Error in ${context}:`, error);
     setApiError(`Ошибка при ${context}: ${error.message}`);
   };
-  
+
   const loadMeetings = useCallback(async () => {
     setMeetingsError("");
     try {
@@ -318,7 +324,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
       });
 
       if (!response.ok) throw new Error("Ошибка при получении карточек");
-      
+
       const data = await response.json();
       const found = data.content?.find(card => String(card.id) === String(id));
 
@@ -402,7 +408,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
 
     return () => clearInterval(interval);
   }, [loadMeetings, loadTeamCard]);
-  
+
   useEffect(() => {
     if (!username || !role || !id) return;
 
@@ -439,7 +445,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
           setApiError("Карточка команды не найдена");
         }
       })
-      .catch(err => handleApiError(err, "поиске карточки команды"));
+      .catch(error => handleApiError(error, "поиске карточки команды"));
   }, [username, role, id]);
 
 
@@ -463,9 +469,9 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
           const activeTrackers = (data.content || []).filter(t => t.enabled === true);
           setTrackers(activeTrackers);
         })
-        .catch((err) => {
+        .catch((error) => {
   /* istanbul ignore next */
-  handleApiError(err, "загрузке трекеров");
+  handleApiError(error, "загрузке трекеров");
   /* istanbul ignore next */
   setTrackers([]);
 });
@@ -508,7 +514,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
 
           setStreams(streamsWithNames);
         })
-        .catch((err) => handleApiError(err, "загрузке потоков"));
+        .catch((error) => handleApiError(error, "загрузке потоков"));
     }
   }, [role, teamData.streams]); // Добавляем teamData.streams в зависимости
 
@@ -520,7 +526,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
       .then(data => {
         setNtiMarkets(data);
       })
-      .catch(err => handleApiError(err, "загрузке рынков НТИ"));
+      .catch(error => handleApiError(error, "загрузке рынков НТИ"));
   }, []);
   useEffect(() => {
     if (!teamData?.id || isEditing) return;
@@ -566,12 +572,12 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
 
   const hasUnsavedChanges = () => {
   if (!isEditing || !originalData) return false;
-  
+
   const fieldsToCheck = ['name', 'meetingRoomLink', 'description', 'ntiMarketIds', 'readinessLevel', 'username', 'passive'];
   for (const field of fieldsToCheck) {
     const original = originalData[field];
     const current = editedData[field];
-    
+
     if (Array.isArray(original) && Array.isArray(current)) {
       const compareFn = (a, b) => {
         if (typeof a === 'number' && typeof b === 'number') return a - b;
@@ -619,18 +625,18 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
   const handleNtiMarketChange = (market) => {
     const already = editedData.ntiMarketIds?.includes(market.id);
     const currentLength = editedData.ntiMarketIds?.length || 0;
-    
+
     if (!already) {
       if (!checkNtiMarketsLimit(currentLength, true)) return;
     }
-    
+
     setEditedData(prev => {
       const newIds = already
         ? prev.ntiMarketIds.filter(id => id !== market.id)
         : [...(prev.ntiMarketIds || []), market.id];
-      
+
       setTimeout(() => checkNtiMarketsMatchWithStream(selectedStreamId, newIds), 0);
-      
+
       return { ...prev, ntiMarketIds: newIds };
     });
   };
@@ -846,7 +852,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
       setEditingMeetingId(null);
       setShowDeleteModal(false);
       setMeetingToDelete(null);
-      
+
       // ✅ Перезагружаем и встречи, и данные карточки (включая рейтинг)
       await loadMeetings();
       await loadTeamCard();
@@ -855,7 +861,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
       setMeetingError("Не удалось удалить встречу. Попробуйте позже.");
       setTimeout(() => setMeetingError(""), 3000);
       setShowDeleteModal(false);
-      
+
       // При ошибке перезагружаем данные для восстановления актуального состояния
       await loadMeetings();
       await loadTeamCard();
@@ -908,8 +914,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
   const trackerDisplayName = trackerFullName || teamData.username || 'Не назначен';
   const trackerInitials = trackerDisplayName.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
 
-  const descriptionField = <>
-              <div className="team-card_field team-card_description-field team-card_edit-description">
+  const descriptionField = <div className="team-card_field team-card_description-field team-card_edit-description">
                 <p>Описание:</p>
                 <TextBox
                   className="team-card_field-description-input"
@@ -919,11 +924,9 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
                   readOnly={!canEdit}
                   placeholder="Описание карточки"
                 />
-              </div>
-  </>;
+              </div>;
 
-  const trackerField = <>
-              <div className="team-card_field team-card_edit-tracker">
+  const trackerField = <div className="team-card_field team-card_edit-tracker">
   <p>Трекер:</p>
   {isEditing && role !== "TRACKER" ? (
     <div
@@ -940,17 +943,17 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
   aria-expanded={isTrackerDropdownOpen}
   aria-haspopup="listbox"
 >
-        <div 
+        <div
     className="check-box_button team-card_tracker-select-value"
-    style={{ 
+    style={{
         color: 'rgba(0, 0, 0, 1)',
         backgroundImage: 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'16\' height=\'16\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23666\' stroke-width=\'2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpolyline points=\'6 9 12 15 18 9\'%3E%3C/polyline%3E%3C/svg%3E")',
         backgroundRepeat: 'no-repeat',
         backgroundPosition: 'right 8px center',
-        
+
     }}
 >
-    {editedData.username 
+    {editedData.username
         ? trackers.find(t => t.username === editedData.username)?.fullName || editedData.username
         : "Выберите трекера"}
 </div>
@@ -967,7 +970,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
               autoFocus
             />
           </div>
-          
+
           <div className="team-card_field-select-options">
             {filteredTrackers.length === 0 ? (
               <div className="team-card_field-select-empty">Трекеры не найдены</div>
@@ -1020,8 +1023,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
     readOnly
   />
 )}
-              </div>
-  </>;
+              </div>;
   const nameField = <>
               {isEditing && <div className="team-card_field team-card_edit-name">
                 <p>Название команды:</p>
@@ -1147,7 +1149,20 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
     <div className="team-card_room"><p>Комната для встреч</p>{roomLink ? <a className="team-card_room-link" href={roomLink} aria-label={`Комната для встреч: ${roomLink}`} target="_blank" rel="noopener noreferrer">{roomLink}</a> : <span>Не указана</span>}</div>
   </>;
 
-  return (
+  function renderEditBody() { return !canEdit ? <div role="alert"><p>Карточку отчисленной команды нельзя редактировать</p><Link to={detailPath} state={location.state}>Вернуться к команде</Link></div> : <>
+            <form className="team-card_fields team-card_edit-form" onSubmit={event => { event.preventDefault(); void handleSave(); }}>
+              {teamFields}
+              <div className="team-card_edit-actions">
+                <button type="submit" className="team-card_schedule-button" disabled={isLoading}>{isLoading ? "Сохранение..." : "Сохранить"}</button>
+                <button type="button" className="team-card_etc-button" disabled={isLoading} onClick={() => navigate(detailPath, { state: location.state })}>Отмена</button>
+              </div>
+            </form>
+            {[adminRoleName, superadminRoleName].includes(role) && <div className="team-card_edit-admin-actions">
+              <button type="button" className={`team-card_passive-toggle ${editedData.passive ? 'team-card_passive-toggle-return' : 'team-card_passive-toggle-expel'}`} onClick={() => setEditedData(previous => ({ ...previous, passive: !previous.passive }))}>{editedData.passive ? "Вернуть" : "Отчислить"}</button>
+              <button type="button" className="team-card_etc-button team-card_deactivate-button" onClick={handleDeactivate}>Деактивировать</button>
+            </div>}
+          </>; }
+return (
     <>
       <RouteLeaveGuard when={() => !allowLeave.current && hasUnsavedChanges()} />
       <Header userRole={role} />
@@ -1217,19 +1232,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
           <nav className="team-card_edit-breadcrumbs" aria-label="Хлебные крошки"><Link to={from} state={returnState}>{role === "TRACKER" ? "Мои команды" : "Команды"}</Link><span>/</span><Link to={detailPath} state={location.state}>{teamData.name || "Карточка команды"}</Link><span>/ Редактирование</span></nav>
           <h1>Редактирование команды</h1>
           <p className="team-card_edit-intro">{role === "TRACKER" ? "Изменения увидят администраторы" : "Изменения увидят трекер и администраторы"}</p>
-          {!teamData.id || !role ? <p role="status">Загрузка команды…</p> : !canEdit ? <div role="alert"><p>Карточку отчисленной команды нельзя редактировать</p><Link to={detailPath} state={location.state}>Вернуться к команде</Link></div> : <>
-            <form className="team-card_fields team-card_edit-form" onSubmit={event => { event.preventDefault(); handleSave(); }}>
-              {teamFields}
-              <div className="team-card_edit-actions">
-                <button type="submit" className="team-card_schedule-button" disabled={isLoading}>{isLoading ? "Сохранение..." : "Сохранить"}</button>
-                <button type="button" className="team-card_etc-button" disabled={isLoading} onClick={() => navigate(detailPath, { state: location.state })}>Отмена</button>
-              </div>
-            </form>
-            {[adminRoleName, superadminRoleName].includes(role) && <div className="team-card_edit-admin-actions">
-              <button type="button" className={`team-card_passive-toggle ${editedData.passive ? 'team-card_passive-toggle-return' : 'team-card_passive-toggle-expel'}`} onClick={() => setEditedData(previous => ({ ...previous, passive: !previous.passive }))}>{editedData.passive ? "Вернуть" : "Отчислить"}</button>
-              <button type="button" className="team-card_etc-button team-card_deactivate-button" onClick={handleDeactivate}>Деактивировать</button>
-            </div>}
-          </>}
+          {!teamData.id || !role ? <output >Загрузка команды…</output> : renderEditBody()}
         </div>
       </main> : (
       <div className="team-card_main">
@@ -1302,12 +1305,12 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
               <span className="team-card_passive-badge">Отчислена</span>
             )}
           </div>
-          <div className="team-card_summary" role="region" aria-label="Сводка команды">
+          <section className="team-card_summary" aria-label="Сводка команды">
             <div><span>Статус последней встречи</span><strong className={`team-card_status-value team-card_status-${latestTeamStatus}`}>{teamStatusLabels[latestTeamStatus] && <TrackerIcon name={latestTeamStatus} />}{teamStatusLabels[latestTeamStatus] || "Не указан"}</strong></div>
-            <div><span>Оценка команды</span><strong className={`team-card_team-rating ${typeof teamData.averageGrade !== 'number' ? '' : teamData.averageGrade >= 0.51 ? 'team-card_rating-green' : teamData.averageGrade >= 0.26 ? 'team-card_rating-yellow' : 'team-card_rating-red'}`}>{typeof teamData.averageGrade === 'number' ? teamData.averageGrade.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</strong></div>
+            <div><span>Оценка команды</span><strong className={`team-card_team-rating ${ratingClass(teamData.averageGrade)}`}>{typeof teamData.averageGrade === 'number' ? teamData.averageGrade.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</strong></div>
             <div><span>Встречи</span><strong>{completedMeetings.length}{maxMeetingsCount > 0 ? ` из ${maxMeetingsCount}` : ""}</strong><small>состоялись</small></div>
             <div><span>Следующая встреча</span><strong>{nextMeeting ? new Date(nextMeeting.startDate).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : "не запланирована"}</strong></div>
-          </div>
+          </section>
           <div className="team-card_row">
             <div className="team-card_fields">
               <h2>О команде</h2>
@@ -1317,7 +1320,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
               <h2>Встречи <span className="team-card_count">{meetings.length}</span></h2>
               <div className="team-card_meetings-columns" aria-hidden="true"><span>Дата</span><span>Встреча</span><span>Статус команды</span></div>
               <div className="team-card_meetings-list">
-                {meetingsLoading && <p role="status">Загружаем встречи…</p>}
+                {meetingsLoading && <output>Загружаем встречи…</output>}
                 {meetingsError && <div role="alert">{meetingsError} <button type="button" onClick={loadMeetings}>Повторить</button></div>}
                 {!meetingsLoading && !meetingsError && meetings.length === 0 && <p className="team-card_empty">Встреч пока нет. Запланируйте первую встречу команды.</p>}
                 {meetings.map((meeting) => editingMeetingId === meeting.id ? (

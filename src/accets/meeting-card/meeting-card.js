@@ -10,47 +10,88 @@ import { toLocalDateTimeInput, validateMeetingWeekLimit } from '../../utils/date
 import AppShell from '../app-shell/AppShell';
 import Dialog from '../app-shell/Dialog';
 import './meeting-card.css';
-
+import { readAllPages } from '../../services/read-all-pages';
 const statuses = {
   OK: ['Всё хорошо', 'Движемся по плану'],
   WITH_ISSUES: ['Есть проблемы', 'Есть задержки или риски'],
-  MANY_ISSUES: ['Серьёзные проблемы', 'Нужна помощь программы'],
+  MANY_ISSUES: ['Серьёзные проблемы', 'Нужна помощь программы']
 };
-const closedStatuses = ['COMPLETED', 'FINALLY_COMPLETED', 'COMPLETED_AS_NOT_HAPPENED'];
-const emptyMeeting = { number: '1', startDate: new Date().toISOString(), recordLink: '', roomLink: '', tasksCurrentMeeting: '', tasksNextMeeting: '', teamStatus: '', status: 'SCHEDULED' };
-
+const closedStatuses = new Set(['COMPLETED', 'FINALLY_COMPLETED', 'COMPLETED_AS_NOT_HAPPENED']);
+const emptyMeeting = {
+  number: '1',
+  startDate: new Date().toISOString(),
+  recordLink: '',
+  roomLink: '',
+  tasksCurrentMeeting: '',
+  tasksNextMeeting: '',
+  teamStatus: '',
+  status: 'SCHEDULED'
+};
 function savedRole() {
-  try { return getPrimaryRole(JSON.parse(localStorage.getItem('user'))?.roles); } catch { return ''; }
+  try {
+    return getPrimaryRole(JSON.parse(localStorage.getItem('user'))?.roles);
+  } catch {
+    return '';
+  }
 }
 function isWebUrl(value) {
-  try { return ['https:', 'http:'].includes(new URL(value).protocol); } catch { return false; }
+  try {
+    return ['https:', 'http:'].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
 }
 async function readResponse(response) {
   if (!response.ok) {
     let message = '';
-    try { message = await response.text(); } catch { /* An empty error response still has an HTTP status. */ }
-    try { message = JSON.parse(message).message || message; } catch { /* Plain-text errors are also supported. */ }
+    try {
+      message = await response.text();
+    } catch {/* An empty error response still has an HTTP status. */}
+    try {
+      message = JSON.parse(message).message || message;
+    } catch {/* Plain-text errors are also supported. */}
     throw new Error(message || `Ошибка сервера: ${response.status}`);
   }
   return response.json();
 }
-
+function reportPayload(meeting, completion, reason) {
+  const payload = {
+    number: meeting.number, startDate: meeting.startDate, recordLink: meeting.recordLink || '',
+    teamStatus: meeting.teamStatus || null, tasksCurrentMeeting: meeting.tasksCurrentMeeting || '',
+    tasksNextMeeting: meeting.tasksNextMeeting || '', status: completion || meeting.status,
+  };
+  if (completion === 'COMPLETED_AS_NOT_HAPPENED') {
+    payload.teamStatus = null;
+    if (reason.trim()) payload.tasksNextMeeting = [meeting.tasksNextMeeting, `Причина: ${reason.trim()}`].filter(Boolean).join('\n\n');
+  }
+  return payload;
+}
 export default function MeetingCard() {
   const base = getBackendUri()?.trim() || window.location.origin;
   const meetingHost = `${base}/meeting`;
   const backendHost = `${base}/backend`;
-  const { meetingId } = useParams();
+  const {
+    meetingId
+  } = useParams();
   const navigate = useNavigate();
   const dataRouter = useContext(UNSAFE_DataRouterContext);
   const location = useLocation();
-  const { search } = location;
+  const {
+    search
+  } = location;
   const parentTeam = location.state?.teamPath || /^\/(?:teamcard|team-card|team-cards)\/[^/]+\/?(?:[?#]|$)/.test(location.state?.meetingFrom || '');
   const teamNavigation = parentTeam ? location.state?.teamReturnContext || {} : teamEntryState(location);
   const teamId = new URLSearchParams(search).get('teamId');
-  const reduxUser = useSelector(state => state.user?.user);
+  const reduxUser = useSelector(state => {
+    return state.user?.user;
+  });
   const role = reduxUser ? getPrimaryRole(reduxUser.roles) : savedRole();
-  const closeTarget = teamReturnTarget({ from: location.state?.teamPath || location.state?.meetingFrom ||
-    (teamId ? `/teamcard/${encodeURIComponent(teamId)}` : role === 'TRACKER' ? '/my-meetings' : '/all-team-cards') }, role);
+  function _getVariant() {
+    return role === 'TRACKER' ? '/my-meetings' : '/all-team-cards';
+  }
+  const closeTarget = teamReturnTarget({
+    from: location.state?.teamPath || location.state?.meetingFrom || (teamId ? `/teamcard/${encodeURIComponent(teamId)}` : _getVariant())
+  }, role);
   const closeState = location.state?.teamPath ? teamNavigation : location.state?.meetingReturnState;
   const isNew = meetingId === 'new';
   const [meeting, setMeeting] = useState(emptyMeeting);
@@ -75,7 +116,7 @@ export default function MeetingCard() {
   const [confirm, setConfirm] = useState(null);
   const [reason, setReason] = useState('');
   const [now, setNow] = useState(Date.now());
-  const closed = closedStatuses.includes(meeting.status);
+  const closed = closedStatuses.has(meeting.status);
   const missed = meeting.status === 'COMPLETED_AS_NOT_HAPPENED';
   const correctingClosedReport = role === 'SUPER_ADMIN' && closed && !missed;
   const started = new Date(meeting.startDate).getTime() <= now;
@@ -84,7 +125,6 @@ export default function MeetingCard() {
   const canWrite = role === 'SUPER_ADMIN' || (['TRACKER', 'ADMIN'].includes(role) && !closed && (role === 'ADMIN' || !team?.passive));
   const editMode = editing && canWrite && !loading && !loadError;
   const canDelete = ['ADMIN', 'SUPER_ADMIN'].includes(role) && !isNew && !loading && !loadError;
-
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -99,56 +139,93 @@ export default function MeetingCard() {
     if (!teamId) {
       setLoadError('Не указана команда встречи.');
       setLoading(false);
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }
     async function loadMeetings() {
-      const all = [];
-      let page = 0;
-      let total = 1;
-      do {
-        const params = new URLSearchParams({ teamCardId: teamId, page: String(page), size: '100' });
-        const data = await readResponse(await fetch(`${meetingHost}/api/v1/meetings?${params}`, { credentials: 'include' }));
-        all.push(...(data.content || []));
-        total = data.page?.totalPages || 1;
-        page += 1;
-      } while (page < total);
-      return all;
+      return readAllPages(async page => {
+        const params = new URLSearchParams({
+          teamCardId: teamId,
+          page: String(page),
+          size: '100'
+        });
+        const response = await fetch(`${meetingHost}/api/v1/meetings?${params}`, {
+          credentials: 'include'
+        });
+        if (!response.ok) await readResponse(response);
+        return response;
+      });
     }
-    const imageRequest = isNew ? Promise.resolve(null) : fetch(`${meetingHost}/api/v1/image/${meetingId}`, { credentials: 'include' })
-      .then(response => response.ok ? response.blob() : null).catch(() => null);
-    const teamRequest = fetch(`${backendHost}/api/v1/team-card?id=${encodeURIComponent(teamId)}`, { credentials: 'include' })
-      .then(readResponse).catch(() => null);
+    const imageRequest = isNew ? Promise.resolve(null) : fetch(`${meetingHost}/api/v1/image/${meetingId}`, {
+      credentials: 'include'
+    }).then(response => {
+      return response.ok ? response.blob() : null;
+    }).catch(() => {
+      return null;
+    });
+    const teamRequest = fetch(`${backendHost}/api/v1/team-card?id=${encodeURIComponent(teamId)}`, {
+      credentials: 'include'
+    }).then(readResponse).catch(() => {
+      return null;
+    });
     Promise.all([loadMeetings(), imageRequest, teamRequest]).then(([all, blob, info]) => {
       if (!active) return;
       setMeetings(all);
       setTeam(info);
       if (isNew) {
-        const next = Math.max(0, ...all.map(item => Number.parseInt(item.number, 10) || 0)) + 1;
-        setMeeting({ ...emptyMeeting, number: String(next), startDate: new Date().toISOString() });
+        const next = Math.max(0, ...all.map(item => {
+          return Number.parseInt(item.number, 10) || 0;
+        })) + 1;
+        setMeeting({
+          ...emptyMeeting,
+          number: String(next),
+          startDate: new Date().toISOString()
+        });
         setEditing(true);
       } else {
-        const current = all.find(item => item.id === meetingId);
+        const current = all.find(item => {
+          return item.id === meetingId;
+        });
         if (!current) throw new Error('Встреча не найдена или недоступна.');
-        setMeeting({ ...emptyMeeting, ...current });
-        setEditing((role === 'SUPER_ADMIN' && ['COMPLETED', 'FINALLY_COMPLETED'].includes(current.status)) ||
-          (role === 'TRACKER' && !closedStatuses.includes(current.status) && new Date(current.startDate).getTime() <= Date.now()));
+        setMeeting({
+          ...emptyMeeting,
+          ...current
+        });
+        setEditing((role === 'SUPER_ADMIN' && ['COMPLETED', 'FINALLY_COMPLETED'].includes(current.status)) || (role === 'TRACKER' && !closedStatuses.has(current.status) && new Date(current.startDate).getTime() <= Date.now()));
       }
       if (blob) setPreview(URL.createObjectURL(blob));
-    }).catch(failure => { if (active) setLoadError(failure.message || 'Не удалось загрузить встречу.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    }).catch(error_ => {
+      if (active) setLoadError(error_.message || 'Не удалось загрузить встречу.');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
   }, [meetingId, teamId, isNew, meetingHost, backendHost, attempt, role]);
-
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      return setNow(Date.now());
+    }, 60000);
+    return () => {
+      return clearInterval(timer);
+    };
   }, []);
   useEffect(() => {
     if (!success) return undefined;
-    const timer = setTimeout(() => setSuccess(''), 5000);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+      return setSuccess('');
+    }, 5000);
+    return () => {
+      return clearTimeout(timer);
+    };
   }, [success]);
-  useEffect(() => () => { if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview); }, [preview]);
+  useEffect(() => {
+    return () => {
+      if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview);
+    };
+  }, [preview]);
   useEffect(() => {
     function beforeUnload(event) {
       if (!dirtyRef.current) return;
@@ -171,11 +248,20 @@ export default function MeetingCard() {
       document.removeEventListener('click', leavingByLink, true);
     };
   }, [dataRouter]);
-
   function change(name, value) {
     dirtyRef.current = true;
-    setMeeting(previous => ({ ...previous, [name]: value }));
-    setFieldErrors(previous => ({ ...previous, [name]: '' }));
+    setMeeting(previous => {
+      return {
+        ...previous,
+        [name]: value
+      };
+    });
+    setFieldErrors(previous => {
+      return {
+        ...previous,
+        [name]: ''
+      };
+    });
     setError('');
     setSuccess('');
   }
@@ -189,23 +275,31 @@ export default function MeetingCard() {
     dirtyRef.current = true;
     const selection = ++imageSelectionRef.current;
     const reader = new FileReader();
-    reader.onloadend = () => { if (selection === imageSelectionRef.current) setPreview(reader.result); };
+    reader.onloadend = () => {
+      if (selection === imageSelectionRef.current) setPreview(reader.result);
+    };
     reader.readAsDataURL(file);
     setError('');
   }
   useEffect(() => {
     function paste(event) {
       if (!editMode || savingRef.current) return;
-      const item = Array.from(event.clipboardData?.items || []).find(candidate => candidate.kind === 'file' && candidate.type.startsWith('image/'));
+      const item = Array.from(event.clipboardData?.items || []).find(candidate => {
+        return candidate.kind === 'file' && candidate.type.startsWith('image/');
+      });
       const file = item?.getAsFile();
-      if (file) { event.preventDefault(); chooseImage(file); }
+      if (file) {
+        event.preventDefault();
+        chooseImage(file);
+      }
     }
     document.addEventListener('paste', paste);
-    return () => document.removeEventListener('paste', paste);
+    return () => {
+      return document.removeEventListener('paste', paste);
+    };
     // The listener must follow the editing permission, not every textarea keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editMode]);
-
   function validate(completion) {
     const errors = {};
     if (meeting.recordLink && !isWebUrl(meeting.recordLink)) errors.recordLink = 'Введите ссылку, начинающуюся с https:// или http://.';
@@ -226,7 +320,16 @@ export default function MeetingCard() {
     }
     return true;
   }
-
+  async function uploadScreenshot(id) {
+    if (!image) return;
+    const form = new FormData();
+    form.append('file', image);
+    const uploaded = await fetch(`${meetingHost}/api/v1/image/${id}`, {
+      method: 'POST', credentials: 'include', headers: getCsrfConfigForFetch(), body: form,
+    });
+    if (!uploaded.ok) throw new Error('Не удалось загрузить скриншот. Данные формы сохранены на экране; повторите сохранение.');
+    setImage(null);
+  }
   async function saveReport(completion = null) {
     if (savingRef.current || !canWrite || loading || loadError) return;
     if (completion && role !== 'SUPER_ADMIN' && !ended) {
@@ -236,7 +339,10 @@ export default function MeetingCard() {
     if (!validate(completion)) return;
     if (isNew) {
       const validation = validateMeetingWeekLimit(meetings, meeting.startDate, true);
-      if (!validation.isValid) { setError(validation.errorMessage); return; }
+      if (!validation.isValid) {
+        setError(validation.errorMessage);
+        return;
+      }
     }
     savingRef.current = true;
     setSaving(true);
@@ -246,65 +352,89 @@ export default function MeetingCard() {
       let id = isNew ? savedIdRef.current : meetingId;
       if (!id) {
         const created = await readResponse(await fetch(`${meetingHost}/api/v1/create-meeting?teamCardId=${encodeURIComponent(teamId)}`, {
-          method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json', ...getCsrfConfigForFetch() },
-          body: JSON.stringify({ number: meeting.number, startDate: meeting.startDate }),
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getCsrfConfigForFetch()
+          },
+          body: JSON.stringify({
+            number: meeting.number,
+            startDate: meeting.startDate
+          })
         }));
         id = created.id;
         if (!id) throw new Error('Сервер не вернул идентификатор созданной встречи.');
         savedIdRef.current = id;
       }
-      if (image) {
-        const form = new FormData();
-        form.append('file', image);
-        const uploaded = await fetch(`${meetingHost}/api/v1/image/${id}`, {
-          method: 'POST', credentials: 'include', headers: getCsrfConfigForFetch(), body: form,
-        });
-        if (!uploaded.ok) throw new Error('Не удалось загрузить скриншот. Данные формы сохранены на экране; повторите сохранение.');
-        setImage(null);
-      }
-      const payload = {
-        number: meeting.number, startDate: meeting.startDate, recordLink: meeting.recordLink || '',
-        teamStatus: completion === 'COMPLETED_AS_NOT_HAPPENED' ? null : meeting.teamStatus || null,
-        tasksCurrentMeeting: meeting.tasksCurrentMeeting || '',
-        tasksNextMeeting: completion === 'COMPLETED_AS_NOT_HAPPENED' && reason.trim()
-          ? [meeting.tasksNextMeeting, `Причина: ${reason.trim()}`].filter(Boolean).join('\n\n') : meeting.tasksNextMeeting || '',
-        status: completion || meeting.status,
-      };
+      if (image) await uploadScreenshot(id);
+      const payload = reportPayload(meeting, completion, reason);
       const result = await readResponse(await fetch(`${meetingHost}/api/v1/update-meeting/${id}?teamCardId=${encodeURIComponent(teamId)}`, {
-        method: 'PATCH', credentials: 'include',
-        headers: { 'Content-Type': 'application/json', ...getCsrfConfigForFetch() }, body: JSON.stringify(payload),
+        method: 'PATCH',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getCsrfConfigForFetch()
+        },
+        body: JSON.stringify(payload)
       }));
-      setMeeting(previous => ({ ...previous, ...payload, ...result }));
-      setMeetings(previous => previous.map(item => item.id === id ? { ...item, ...payload, ...result } : item));
+      setMeeting(previous => {
+        return {
+          ...previous,
+          ...payload,
+          ...result
+        };
+      });
+      setMeetings(previous => {
+        return previous.map(item => {
+          return item.id === id ? {
+            ...item,
+            ...payload,
+            ...result
+          } : item;
+        });
+      });
       setConfirm(null);
       dirtyRef.current = false;
       setEditing(!completion);
-      setSuccess(completion ? 'Встреча закрыта' : closed ? 'Изменения сохранены' : 'Черновик сохранён');
-      if (isNew) navigate(`/meeting/${id}?teamId=${encodeURIComponent(teamId)}`, { replace: true, state: location.state });
-    } catch (failure) {
-      setError(failure.message || 'Не удалось сохранить отчёт. Попробуйте ещё раз.');
+      function _getVariant2() {
+        return closed ? 'Изменения сохранены' : 'Черновик сохранён';
+      }
+      setSuccess(completion ? 'Встреча закрыта' : _getVariant2());
+      if (isNew) navigate(`/meeting/${id}?teamId=${encodeURIComponent(teamId)}`, {
+        replace: true,
+        state: location.state
+      });
+    } catch (error_) {
+      setError(error_.message || 'Не удалось сохранить отчёт. Попробуйте ещё раз.');
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
   }
-
   async function deleteMeeting() {
     if (!canDelete || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     try {
       const response = await fetch(`${meetingHost}/api/v1/delete-meeting/${meetingId}?teamCardId=${encodeURIComponent(teamId)}`, {
-        method: 'DELETE', credentials: 'include', headers: getCsrfConfigForFetch(),
+        method: 'DELETE',
+        credentials: 'include',
+        headers: getCsrfConfigForFetch()
       });
       if (!response.ok) throw new Error('Не удалось удалить встречу. Попробуйте ещё раз.');
       dirtyRef.current = false;
-      navigate(closeTarget, { state: closeState });
-    } catch (failure) { setError(failure.message); setConfirm(null); }
-    finally { savingRef.current = false; setSaving(false); }
+      navigate(closeTarget, {
+        state: closeState
+      });
+    } catch (error_) {
+      setError(error_.message);
+      setConfirm(null);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
-
   async function reopenMeeting() {
     if (role !== 'SUPER_ADMIN' || !missed || savingRef.current || loading || loadError) return;
     savingRef.current = true;
@@ -314,135 +444,432 @@ export default function MeetingCard() {
       // ponytail: the API can reopen but has no deadline override; retain the original date
       // and disclose the automatic-close risk until a report-deadline field is available.
       const result = await readResponse(await fetch(`${meetingHost}/api/v1/update-meeting/${meetingId}?teamCardId=${encodeURIComponent(teamId)}`, {
-        method: 'PATCH', credentials: 'include',
-        headers: { 'Content-Type': 'application/json', ...getCsrfConfigForFetch() },
-        body: JSON.stringify({ status: 'SCHEDULED' }),
+        method: 'PATCH',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getCsrfConfigForFetch()
+        },
+        body: JSON.stringify({
+          status: 'SCHEDULED'
+        })
       }));
       if (result.status !== 'SCHEDULED') throw new Error('Сервер не подтвердил возврат встречи в работу. Обновите страницу перед повтором.');
-      setMeeting(previous => ({ ...previous, ...result }));
-      setMeetings(previous => previous.map(item => item.id === meetingId ? { ...item, ...result } : item));
+      setMeeting(previous => {
+        return {
+          ...previous,
+          ...result
+        };
+      });
+      setMeetings(previous => {
+        return previous.map(item => {
+          return item.id === meetingId ? {
+            ...item,
+            ...result
+          } : item;
+        });
+      });
       setConfirm(null);
       setEditing(false);
       dirtyRef.current = false;
       setSuccess('Встреча возвращена в работу');
-    } catch (failure) {
-      setError(failure.message || 'Не удалось вернуть встречу в работу. Попробуйте ещё раз.');
+    } catch (error_) {
+      setError(error_.message || 'Не удалось вернуть встречу в работу. Попробуйте ещё раз.');
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
   }
-
-  const previous = meetings.filter(item => item.id !== meetingId && new Date(item.startDate) < new Date(meeting.startDate) && item.status !== 'COMPLETED_AS_NOT_HAPPENED')
-    .sort((a, b) => new Date(b.startDate) - new Date(a.startDate))[0];
-  const previousTasks = previous?.tasksCurrentMeeting?.split('\n').map(task => task.trim()).filter(Boolean) || [];
+  const previous = meetings.filter(item => {
+    return item.id !== meetingId && new Date(item.startDate) < new Date(meeting.startDate) && item.status !== 'COMPLETED_AS_NOT_HAPPENED';
+  }).sort((a, b) => {
+    return new Date(b.startDate) - new Date(a.startDate);
+  })[0];
+  const previousTasks = previous?.tasksCurrentMeeting?.split('\n').map(task => {
+    return task.trim();
+  }).filter(Boolean) || [];
   const roomLink = meeting.roomLink || team?.meetingRoomLink;
   const today = new Date(meeting.startDate).toDateString() === new Date(now).toDateString();
-  const dateLabel = Number.isFinite(new Date(meeting.startDate).getTime()) ? new Date(meeting.startDate).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'Дата не указана';
-  const badge = missed ? 'Не состоялась' : correctingClosedReport ? 'Состоялась' : closed ? 'Закрыта' : started ? 'Ждёт отчёта' : 'Запланирована';
-
+  const dateLabel = Number.isFinite(new Date(meeting.startDate).getTime()) ? new Date(meeting.startDate).toLocaleString('ru-RU', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit'
+  }) : 'Дата не указана';
+  function _getVariant3() {
+    return started ? 'Ждёт отчёта' : 'Запланирована';
+  }
+  function _getVariant4() {
+    return closed ? 'Закрыта' : _getVariant3();
+  }
+  function _getVariant5() {
+    return correctingClosedReport ? 'Состоялась' : _getVariant4();
+  }
+  const badge = missed ? 'Не состоялась' : _getVariant5();
   function textarea(name, label, hint) {
+    function _renderContent() {
+      return meeting[name] || 'Не заполнено';
+    }
+    function _renderContent2() {
+      function _getVariant6() {
+        return fieldErrors[name] ? `${name}-error` : undefined;
+      }
+      function _getVariant7() {
+        return name === 'tasksNextMeeting' ? 'Например: провели 7 интервью из 10…' : 'Введите задачи';
+      }
+      return editMode ? <textarea id={name} name={name} value={meeting[name] || ''} maxLength={2048} disabled={saving} ref={element => {
+        fieldsRef.current[name] = element;
+      }} aria-invalid={Boolean(fieldErrors[name])} aria-describedby={_getVariant6()} onChange={event => {
+        return change(name, event.target.value);
+      }} placeholder={_getVariant7()} /> : <div className="tm-meeting-read-value">{_renderContent()}</div>;
+    }
+    function _renderContent3() {
+      return hint && <small>{hint}</small>;
+    }
+    function _renderContent4() {
+      return fieldErrors[name] && <p className="tm-meeting-field-error" id={`${name}-error`}>{fieldErrors[name]}</p>;
+    }
     return <div className="tm-meeting-field">
       <label htmlFor={name}>{label}</label>
-      {editMode ? <textarea id={name} name={name} value={meeting[name] || ''} maxLength={2048} disabled={saving}
-        ref={element => { fieldsRef.current[name] = element; }}
-        aria-invalid={Boolean(fieldErrors[name])} aria-describedby={fieldErrors[name] ? `${name}-error` : undefined}
-        onChange={event => change(name, event.target.value)} placeholder={name === 'tasksNextMeeting' ? 'Например: провели 7 интервью из 10…' : 'Введите задачи'} />
-        : <div className="tm-meeting-read-value">{meeting[name] || 'Не заполнено'}</div>}
-      {hint && <small>{hint}</small>}
-      {fieldErrors[name] && <p className="tm-meeting-field-error" id={`${name}-error`}>{fieldErrors[name]}</p>}
+      {_renderContent2()}
+      {_renderContent3()}
+      {_renderContent4()}
     </div>;
   }
-
-  return <AppShell role={role}>
-    <RouteLeaveGuard when={() => dirtyRef.current} />
-    <div className="tm-meeting-report">
-      <nav className="tm-meeting-breadcrumbs" aria-label="Навигационная цепочка"><Link to={role === 'TRACKER' ? '/my-meetings' : '/streams'}>{role === 'TRACKER' ? 'Мои встречи' : 'Потоки'}</Link>
-        {teamId && <> / <Link to={`/teamcard/${encodeURIComponent(teamId)}`} state={teamNavigation}>{team?.name || 'Команда'}</Link></>} / Встреча {meeting.number}</nav>
-      <div className="tm-page-heading"><div><h1>{isNew ? 'Новая встреча' : loading || loadError ? 'Встреча' : `Встреча ${meeting.number}`}{!loading && !loadError && team?.name && ` · ${team.name}`} {!loading && !loadError && <span className={`tm-meeting-badge tm-meeting-badge-${missed ? 'missed' : correctingClosedReport ? 'completed' : closed ? 'closed' : 'pending'}`}>{badge}</span>}</h1>
-        <p>{loading ? 'Загружаем данные' : loadError ? '' : dateLabel}{!loading && !loadError && team?.streams?.[0]?.meetingsCount ? ` · встреча ${meeting.number} из ${team.streams[0].meetingsCount}` : ''}</p></div>
-        <div className="tm-meeting-heading-actions">{!closed && isWebUrl(roomLink) && today && <a className="tm-button tm-button-secondary" href={roomLink} target="_blank" rel="noreferrer">Подключиться</a>}
-          <button type="button" className="tm-meeting-close" aria-label="Закрыть" onClick={() => { if (dataRouter || !dirtyRef.current || window.confirm('В отчёте есть несохранённые изменения. Уйти без сохранения?')) navigate(closeTarget, { state: closeState }); }}>×</button></div>
-      </div>
-      {success && <p className="tm-meeting-success" role="status">{success}</p>}
-      {error && !confirm && <div className="tm-meeting-error" role="alert"><span>{error}</span><button type="button" aria-label="Закрыть сообщение" onClick={() => setError('')}>×</button></div>}
-      {loading ? <div className="tm-meeting-loading" role="status">Загружаем встречу…</div>
-        : loadError ? <div className="tm-meeting-error" role="alert"><p>{loadError}</p><button type="button" className="tm-button tm-button-secondary" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>
-        : <>
-          {role === 'ADMIN' && closed && <p className="tm-meeting-info">Закрытый отчёт доступен только для просмотра.</p>}
-          {closed && <p className={`tm-meeting-info ${role === 'SUPER_ADMIN' ? 'tm-meeting-info-superadmin' : ''}`}>{role === 'SUPER_ADMIN' && <img src="/icons/meeting-info.svg" alt="" />}{role === 'SUPER_ADMIN'
-            ? missed ? 'Встреча отмечена как несостоявшаяся. Вы можете вернуть её в работу.' : 'Вы редактируете закрытую встречу как суперадминистратор. Сохранение обновит отчёт; статус встречи не изменится.'
-            : 'Встреча закрыта. Отчёт доступен только для чтения.'}</p>}
-          {!closed && !started && !isNew && <p className="tm-meeting-info">Встреча ещё не началась. Можно подготовить черновик отчёта.</p>}
-          {!closed && started && <p className="tm-meeting-info">Срок заполнения отчёта — {new Date(new Date(meeting.startDate).getTime() + 3 * 86400000).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.</p>}
-          <div className="tm-meeting-layout"><section className="tm-meeting-form" aria-label="Отчёт о встрече">
-            {role === 'SUPER_ADMIN' && missed ? <div className="tm-meeting-missed">
-              <span className="tm-meeting-missed-icon"><img src="/icons/meeting-report-empty.svg" alt="" /></span>
-              <h2>Отчёта нет</h2>
-              <p>Если встреча на самом деле была, верните её в работу: трекер сможет заполнить отчёт.</p>
-              {meeting.tasksNextMeeting && <p className="tm-meeting-missed-reason">{meeting.tasksNextMeeting}</p>}
-              <button type="button" className="tm-button tm-button-primary" disabled={saving} onClick={() => { setError(''); setConfirm('reopen'); }}>Отменить «Не состоялась»</button>
-            </div> : <>
-            {isNew && <div className="tm-meeting-field"><label htmlFor="meeting-start">Дата и время встречи</label><input id="meeting-start" type="datetime-local"
-              value={toLocalDateTimeInput(meeting.startDate)} disabled={!editMode || saving} onChange={event => { if (event.target.value) change('startDate', new Date(event.target.value).toISOString()); }} /></div>}
-            {(started || isNew || role === 'SUPER_ADMIN' || editMode) && <>
+  function _renderContent5() {
+    return role === 'TRACKER' ? 'Мои встречи' : 'Потоки';
+  }
+  function _renderContent6() {
+    return team?.name || 'Команда';
+  }
+  function _renderContent7() {
+    return teamId && <> / <Link to={`/teamcard/${encodeURIComponent(teamId)}`} state={teamNavigation}>{_renderContent6()}</Link></>;
+  }
+  function _renderContent8() {
+    function _getVariant8() {
+      return loading || loadError ? 'Встреча' : `Встреча ${meeting.number}`;
+    }
+    return isNew ? 'Новая встреча' : _getVariant8();
+  }
+  function _renderContent9() {
+    return !loading && !loadError && team?.name && ` · ${team.name}`;
+  }
+  function _renderContent0() {
+    function _getVariant9() {
+      return closed ? 'closed' : 'pending';
+    }
+    function _getVariant0() {
+      return correctingClosedReport ? 'completed' : _getVariant9();
+    }
+    return !loading && !loadError && <span className={`tm-meeting-badge tm-meeting-badge-${missed ? 'missed' : _getVariant0()}`}>{badge}</span>;
+  }
+  function _renderContent1() {
+    function _getVariant1() {
+      return loadError ? '' : dateLabel;
+    }
+    return loading ? 'Загружаем данные' : _getVariant1();
+  }
+  function _renderContent10() {
+    return !loading && !loadError && team?.streams?.[0]?.meetingsCount ? ` · встреча ${meeting.number} из ${team.streams[0].meetingsCount}` : '';
+  }
+  function _renderContent11() {
+    return !closed && isWebUrl(roomLink) && today && <a className="tm-button tm-button-secondary" href={roomLink} target="_blank" rel="noreferrer">Подключиться</a>;
+  }
+  function _renderContent12() {
+    return success && <output className="tm-meeting-success">{success}</output>;
+  }
+  function _renderContent13() {
+    return error && !confirm && <div className="tm-meeting-error" role="alert"><span>{error}</span><button type="button" aria-label="Закрыть сообщение" onClick={() => {
+        return setError('');
+      }}>×</button></div>;
+  }
+  function _renderContent14() {
+    return role === 'ADMIN' && closed && <p className="tm-meeting-info">Закрытый отчёт доступен только для просмотра.</p>;
+  }
+  function _renderContent15() {
+    return role === 'SUPER_ADMIN' && <img src="/icons/meeting-info.svg" alt="" />;
+  }
+  function _renderContent16() {
+    function _getVariant10() {
+      return missed ? 'Встреча отмечена как несостоявшаяся. Вы можете вернуть её в работу.' : 'Вы редактируете закрытую встречу как суперадминистратор. Сохранение обновит отчёт; статус встречи не изменится.';
+    }
+    return role === 'SUPER_ADMIN' ? _getVariant10() : 'Встреча закрыта. Отчёт доступен только для чтения.';
+  }
+  function _renderContent17() {
+    return closed && <p className={`tm-meeting-info ${role === 'SUPER_ADMIN' ? 'tm-meeting-info-superadmin' : ''}`}>{_renderContent15()}{_renderContent16()}</p>;
+  }
+  function _renderContent18() {
+    return !closed && !started && !isNew && <p className="tm-meeting-info">Встреча ещё не началась. Можно подготовить черновик отчёта.</p>;
+  }
+  function _renderContent19() {
+    return !closed && started && <p className="tm-meeting-info">Срок заполнения отчёта — {new Date(new Date(meeting.startDate).getTime() + 3 * 86400000).toLocaleString('ru-RU', {
+        day: 'numeric',
+        month: 'long',
+        hour: '2-digit',
+        minute: '2-digit'
+      })}.</p>;
+  }
+  function _renderContent20() {
+    return meeting.tasksNextMeeting && <p className="tm-meeting-missed-reason">{meeting.tasksNextMeeting}</p>;
+  }
+  function _renderContent21() {
+    return isNew && <div className="tm-meeting-field"><label htmlFor="meeting-start">Дата и время встречи</label><input id="meeting-start" type="datetime-local" value={toLocalDateTimeInput(meeting.startDate)} disabled={!editMode || saving} onChange={event => {
+        if (event.target.value) change('startDate', new Date(event.target.value).toISOString());
+      }} /></div>;
+  }
+  function _renderContent22() {
+    return fieldErrors.teamStatus && <p className="tm-meeting-field-error">{fieldErrors.teamStatus}</p>;
+  }
+  function _renderContent23() {
+    return (started || isNew || role === 'SUPER_ADMIN' || editMode) && <>
               <fieldset className="tm-meeting-statuses"><legend>Как дела у команды?</legend>
-                {Object.entries(statuses).map(([value, [label, hint]]) => <label key={value} className={meeting.teamStatus === value ? 'is-selected' : ''}>
-                  <input type="radio" name="teamStatus" value={value} checked={meeting.teamStatus === value} disabled={!editMode || saving}
-                    ref={element => { if (value === 'OK') fieldsRef.current.teamStatus = element; }} onChange={() => change('teamStatus', value)} />
-                  <span><strong>{label}</strong><small>{hint}</small></span></label>)}
+                {Object.entries(statuses).map(([value, [label, hint]]) => {
+          return <label key={value} htmlFor={`meeting-status-${value}`} aria-label={label} className={meeting.teamStatus === value ? 'is-selected' : ''}>
+                  <input id={`meeting-status-${value}`} type="radio" name="teamStatus" value={value} checked={meeting.teamStatus === value} disabled={!editMode || saving} ref={element => {
+              if (value === 'OK') fieldsRef.current.teamStatus = element;
+            }} onChange={() => {
+              return change('teamStatus', value);
+            }} />
+                  <span><strong>{label}</strong><small>{hint}</small></span></label>;
+        })}
               </fieldset>
-              {fieldErrors.teamStatus && <p className="tm-meeting-field-error">{fieldErrors.teamStatus}</p>}
-            </>}
-            {previousTasks.length > 0 && <section className="tm-meeting-previous"><h2>Задачи прошлой встречи (встреча {previous.number})</h2>
-              <ul>{previousTasks.map((task, index) => <li key={index}>{task}</li>)}</ul><small>Расскажите о выполнении задач в отчёте ниже.</small></section>}
-            {(started || isNew || role === 'SUPER_ADMIN' || editMode) && <>
+              {_renderContent22()}
+            </>;
+  }
+  function _renderContent24() {
+    return previousTasks.length > 0 && <section className="tm-meeting-previous"><h2>Задачи прошлой встречи (встреча {previous.number})</h2>
+      <ul>{previousTasks.map(task => {
+                return <li key={task}>{task}</li>;
+        })}</ul><small>Расскажите о выполнении задач в отчёте ниже.</small></section>;
+  }
+  function _renderContent25() {
+    return preview ? <img src={preview} alt="Скриншот встречи" /> : <><span>Перетащите изображение, выберите файл или вставьте из буфера (Ctrl+V)</span><small>PNG или JPEG · необязательно</small></>;
+  }
+  function _renderContent26() {
+    function _getVariant11() {
+      return preview ? <img className="tm-meeting-preview" src={preview} alt="Скриншот встречи" /> : <p className="tm-meeting-read-value">Скриншот не загружен</p>;
+    }
+    return editMode ? <><button type="button" className="tm-meeting-upload" disabled={saving} aria-label="Загрузить скриншот" onClick={() => fileRef.current?.click()} onDragOver={event => {
+      return event.preventDefault();
+    }} onDrop={event => {
+      event.preventDefault();
+      chooseImage(event.dataTransfer.files[0]);
+    }}>
+                  {_renderContent25()}
+                </button><input id="meeting-image" ref={fileRef} type="file" hidden accept="image/png,image/jpeg" disabled={saving} onChange={event => {
+        return chooseImage(event.target.files[0]);
+      }} />
+                </> : _getVariant11();
+  }
+  function _renderContent27() {
+    return meeting.recordLink || 'Ссылка не указана';
+  }
+  function _renderContent28() {
+    function _getVariant12() {
+      return isWebUrl(meeting.recordLink) ? <a href={meeting.recordLink} target="_blank" rel="noreferrer">{meeting.recordLink}</a> : <p className="tm-meeting-read-value">{_renderContent27()}</p>;
+    }
+    return editMode ? <input id="recordLink" name="recordLink" type="url" value={meeting.recordLink || ''} placeholder="https://" disabled={saving} ref={element => {
+      fieldsRef.current.recordLink = element;
+    }} aria-invalid={Boolean(fieldErrors.recordLink)} onChange={event => {
+      return change('recordLink', event.target.value);
+    }} /> : _getVariant12();
+  }
+  function _renderContent29() {
+    return fieldErrors.recordLink && <p className="tm-meeting-field-error">{fieldErrors.recordLink}</p>;
+  }
+  function _renderContent30() {
+    return (started || isNew || role === 'SUPER_ADMIN' || editMode) && <>
               {textarea('tasksNextMeeting', 'Что сделано и общая информация по команде')}
               {textarea('tasksCurrentMeeting', 'Задачи к следующей встрече', 'По одной задаче в строке.')}
               <div className="tm-meeting-field"><label htmlFor="meeting-image">Скриншот встречи</label>
-                {editMode ? <label className="tm-meeting-upload" tabIndex={0} role="button" aria-label="Загрузить скриншот"
-                  onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if (!saving) fileRef.current?.click(); } }}
-                  onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); chooseImage(event.dataTransfer.files[0]); }}>
-                  {preview ? <img src={preview} alt="Скриншот встречи" /> : <><span>Перетащите изображение, выберите файл или вставьте из буфера (Ctrl+V)</span><small>PNG или JPEG · необязательно</small></>}
-                  <input id="meeting-image" ref={fileRef} type="file" accept="image/png,image/jpeg" disabled={saving} onChange={event => chooseImage(event.target.files[0])} />
-                </label> : preview ? <img className="tm-meeting-preview" src={preview} alt="Скриншот встречи" /> : <p className="tm-meeting-read-value">Скриншот не загружен</p>}
+                {_renderContent26()}
               </div>
               <div className="tm-meeting-field"><label htmlFor="recordLink">Ссылка на запись встречи</label>
-                {editMode ? <input id="recordLink" name="recordLink" type="url" value={meeting.recordLink || ''} placeholder="https://" disabled={saving}
-                  ref={element => { fieldsRef.current.recordLink = element; }} aria-invalid={Boolean(fieldErrors.recordLink)} onChange={event => change('recordLink', event.target.value)} />
-                  : isWebUrl(meeting.recordLink) ? <a href={meeting.recordLink} target="_blank" rel="noreferrer">{meeting.recordLink}</a> : <p className="tm-meeting-read-value">{meeting.recordLink || 'Ссылка не указана'}</p>}
-                {fieldErrors.recordLink && <p className="tm-meeting-field-error">{fieldErrors.recordLink}</p>}
+                {_renderContent28()}
+                {_renderContent29()}
               </div>
-            </>}
+            </>;
+  }
+  function _renderContent31() {
+    return !isNew && !closed && <button type="button" className="tm-button tm-button-primary" disabled={saving || (!ended && role !== 'SUPER_ADMIN')} onClick={() => {
+      return saveReport('COMPLETED');
+    }}>Сохранить и закрыть встречу</button>;
+  }
+  function _renderContent32() {
+    function _getVariant13() {
+      return closed ? 'Сохранить изменения' : 'Сохранить черновик';
+    }
+    return saving ? 'Сохраняем…' : _getVariant13();
+  }
+  function _renderContent33() {
+    return !isNew && !closed && <button type="button" className="tm-meeting-text-button" disabled={saving || (!ended && role !== 'SUPER_ADMIN')} onClick={() => {
+      setReason('');
+      setConfirm('missed');
+    }}>Встреча не состоялась</button>;
+  }
+  function _renderContent34() {
+    return correctingClosedReport && <button type="button" className="tm-button tm-button-secondary" disabled={saving} onClick={() => {
+      return setAttempt(value => {
+        return value + 1;
+      });
+    }}>Отмена</button>;
+  }
+  function _renderContent35() {
+    function _getVariant14() {
+      return correctingClosedReport ? 'tm-button-primary' : 'tm-button-secondary';
+    }
+    return editMode ? <>
+                {_renderContent31()}
+                <button type="button" className={`tm-button ${_getVariant14()}`} disabled={saving} onClick={() => {
+        return saveReport();
+      }}>{_renderContent32()}</button>
+                {_renderContent33()}
+                {_renderContent34()}
+              </> : canWrite && <button type="button" className="tm-button tm-button-secondary" onClick={() => {
+      return setEditing(true);
+    }}>Редактировать отчёт</button>;
+  }
+  function _renderContent36() {
+    return !started && !closed && role === 'TRACKER' && !isNew && <Link className="tm-button tm-button-secondary" to={`/teamcard/${encodeURIComponent(teamId)}`} state={teamNavigation}>Перенести встречу</Link>;
+  }
+  function _renderContent37() {
+    return canDelete && <button type="button" className="tm-meeting-text-button tm-meeting-danger" onClick={() => {
+      return setConfirm('delete');
+    }}>Удалить встречу</button>;
+  }
+  function _renderContent38() {
+    return editMode && <small>Все поля, кроме скриншота, обязательны для закрытия встречи.</small>;
+  }
+  function _renderContent39() {
+    return role === 'SUPER_ADMIN' && missed ? <div className="tm-meeting-missed">
+              <span className="tm-meeting-missed-icon"><img src="/icons/meeting-report-empty.svg" alt="" /></span>
+              <h2>Отчёта нет</h2>
+              <p>Если встреча на самом деле была, верните её в работу: трекер сможет заполнить отчёт.</p>
+              {_renderContent20()}
+              <button type="button" className="tm-button tm-button-primary" disabled={saving} onClick={() => {
+        setError('');
+        setConfirm('reopen');
+      }}>Отменить «Не состоялась»</button>
+            </div> : <>
+            {_renderContent21()}
+            {_renderContent23()}
+            {_renderContent24()}
+            {_renderContent30()}
             <div className="tm-meeting-actions-bar">
-              {editMode ? <>
-                {!isNew && !closed && <button type="button" className="tm-button tm-button-primary" disabled={saving || (!ended && role !== 'SUPER_ADMIN')} onClick={() => saveReport('COMPLETED')}>Сохранить и закрыть встречу</button>}
-                <button type="button" className={`tm-button ${correctingClosedReport ? 'tm-button-primary' : 'tm-button-secondary'}`} disabled={saving} onClick={() => saveReport()}>{saving ? 'Сохраняем…' : closed ? 'Сохранить изменения' : 'Сохранить черновик'}</button>
-                {!isNew && !closed && <button type="button" className="tm-meeting-text-button" disabled={saving || (!ended && role !== 'SUPER_ADMIN')} onClick={() => { setReason(''); setConfirm('missed'); }}>Встреча не состоялась</button>}
-                {correctingClosedReport && <button type="button" className="tm-button tm-button-secondary" disabled={saving} onClick={() => setAttempt(value => value + 1)}>Отмена</button>}
-              </> : canWrite && <button type="button" className="tm-button tm-button-secondary" onClick={() => setEditing(true)}>Редактировать отчёт</button>}
-              {!started && !closed && role === 'TRACKER' && !isNew && <Link className="tm-button tm-button-secondary" to={`/teamcard/${encodeURIComponent(teamId)}`} state={teamNavigation}>Перенести встречу</Link>}
-              {canDelete && <button type="button" className="tm-meeting-text-button tm-meeting-danger" onClick={() => setConfirm('delete')}>Удалить встречу</button>}
+              {_renderContent35()}
+              {_renderContent36()}
+              {_renderContent37()}
             </div>
-            {editMode && <small>Все поля, кроме скриншота, обязательны для закрытия встречи.</small>}
-            </>}
+            {_renderContent38()}
+            </>;
+  }
+  function _renderContent40() {
+    return team?.name || 'Команда';
+  }
+  function _renderContent41() {
+    return team?.streams?.[0]?.name && <p>Поток «{team.streams[0].name}»</p>;
+  }
+  function _renderContent43() {
+    return team?.averageGrade != null && <p>Оценка команды: {Number(team.averageGrade).toLocaleString('ru-RU', {
+        maximumFractionDigits: 2
+      })}</p>;
+  }
+  function _renderContent44() {
+    return !team && <Link to={`/teamcard/${encodeURIComponent(teamId)}`} state={teamNavigation}>Открыть карточку команды</Link>;
+  }
+  function _renderContent45() {
+    function _getVariant16() {
+      return loadError ? <div className="tm-meeting-error" role="alert"><p>{loadError}</p><button type="button" className="tm-button tm-button-secondary" onClick={() => {
+          return setAttempt(value => {
+            return value + 1;
+          });
+        }}>Повторить</button></div> : <>
+          {_renderContent14()}
+          {_renderContent17()}
+          {_renderContent18()}
+          {_renderContent19()}
+          <div className="tm-meeting-layout"><section className="tm-meeting-form" aria-label="Отчёт о встрече">
+            {_renderContent39()}
           </section>
-          <aside className="tm-meeting-team"><h2>{team?.name || 'Команда'}</h2>
-            {team?.streams?.[0]?.name && <p>Поток «{team.streams[0].name}»</p>}
-            <h3>Статусы по встречам</h3><div className="tm-meeting-history">{meetings.map(item => <Link key={item.id} aria-current={item.id === meetingId ? 'page' : undefined}
-              to={`/meeting/${item.id}?teamId=${encodeURIComponent(teamId)}`} state={location.state}>В{item.number} · {item.status === 'COMPLETED_AS_NOT_HAPPENED' ? 'Не состоялась' : statuses[item.teamStatus]?.[0] || (closedStatuses.includes(item.status) ? 'Закрыта' : 'Запланирована')}</Link>)}</div>
-            {team?.averageGrade != null && <p>Оценка команды: {Number(team.averageGrade).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}</p>}
-            {!team && <Link to={`/teamcard/${encodeURIComponent(teamId)}`} state={teamNavigation}>Открыть карточку команды</Link>}
+          <aside className="tm-meeting-team"><h2>{_renderContent40()}</h2>
+            {_renderContent41()}
+            <h3>Статусы по встречам</h3><div className="tm-meeting-history">{meetings.map(item => {
+                function _renderContent42() {
+                  function _getVariant15() {
+                    return closedStatuses.has(item.status) ? 'Закрыта' : 'Запланирована';
+                  }
+                  return item.status === 'COMPLETED_AS_NOT_HAPPENED' ? 'Не состоялась' : statuses[item.teamStatus]?.[0] || _getVariant15();
+                }
+                return <Link key={item.id} aria-current={item.id === meetingId ? 'page' : undefined} to={`/meeting/${item.id}?teamId=${encodeURIComponent(teamId)}`} state={location.state}>В{item.number} · {_renderContent42()}</Link>;
+              })}</div>
+            {_renderContent43()}
+            {_renderContent44()}
           </aside></div>
-        </>}
-      {confirm && <Dialog title={confirm === 'delete' ? 'Удалить встречу?' : confirm === 'reopen' ? 'Вернуть встречу в работу?' : 'Встреча не состоялась'} onClose={() => { if (!savingRef.current) setConfirm(null); }}>
-        {confirm === 'delete' ? <p>Встреча и её отчёт будут удалены. Это действие нельзя отменить.</p>
-          : confirm === 'reopen' ? <><p>Отметка «Не состоялась» будет отменена, трекер сможет заполнить отчёт.</p><p>Срок заполнения отчёта не продлевается. Если он уже истёк, встреча может снова закрыться автоматически.</p></>
-          : <><p>Если укажете причину, она сохранится в отчёте.</p><label className="tm-meeting-field">Причина<textarea value={reason} maxLength={500} onChange={event => setReason(event.target.value)} disabled={saving} /></label></>}
-        {error && <p className="tm-meeting-field-error" role="alert">{error}</p>}
-        <div className="tm-meeting-actions-bar"><button type="button" className="tm-button tm-button-secondary" disabled={saving} onClick={() => setConfirm(null)}>Отмена</button>
-          <button type="button" className="tm-button tm-button-primary" disabled={saving} onClick={() => confirm === 'delete' ? deleteMeeting() : confirm === 'reopen' ? reopenMeeting() : saveReport('COMPLETED_AS_NOT_HAPPENED')}>{saving ? 'Сохраняем…' : confirm === 'delete' ? 'Удалить' : confirm === 'reopen' ? 'Вернуть в работу' : 'Подтвердить'}</button></div>
-      </Dialog>}
+        </>;
+    }
+    return loading ? <output className="tm-meeting-loading">Загружаем встречу…</output> : _getVariant16();
+  }
+  function _renderContent46() {
+    function _getVariant17() {
+      return confirm === 'reopen' ? <><p>Отметка «Не состоялась» будет отменена, трекер сможет заполнить отчёт.</p><p>Срок заполнения отчёта не продлевается. Если он уже истёк, встреча может снова закрыться автоматически.</p></> : <><p>Если укажете причину, она сохранится в отчёте.</p><label className="tm-meeting-field">Причина<textarea value={reason} maxLength={500} onChange={event => {
+            return setReason(event.target.value);
+          }} disabled={saving} /></label></>;
+    }
+    return confirm === 'delete' ? <p>Встреча и её отчёт будут удалены. Это действие нельзя отменить.</p> : _getVariant17();
+  }
+  function _renderContent47() {
+    return error && <p className="tm-meeting-field-error" role="alert">{error}</p>;
+  }
+  function _renderContent48() {
+    function _getVariant18() {
+      return confirm === 'reopen' ? 'Вернуть в работу' : 'Подтвердить';
+    }
+    function _getVariant19() {
+      return confirm === 'delete' ? 'Удалить' : _getVariant18();
+    }
+    return saving ? 'Сохраняем…' : _getVariant19();
+  }
+  function _renderContent49() {
+    function _getVariant20() {
+      return confirm === 'reopen' ? 'Вернуть встречу в работу?' : 'Встреча не состоялась';
+    }
+    return confirm && <Dialog title={confirm === 'delete' ? 'Удалить встречу?' : _getVariant20()} onClose={() => {
+      if (!savingRef.current) setConfirm(null);
+    }}>
+        {_renderContent46()}
+        {_renderContent47()}
+        <div className="tm-meeting-actions-bar"><button type="button" className="tm-button tm-button-secondary" disabled={saving} onClick={() => {
+          return setConfirm(null);
+        }}>Отмена</button>
+          <button type="button" className="tm-button tm-button-primary" disabled={saving} onClick={() => {
+          function _getVariant21() {
+            return confirm === 'reopen' ? reopenMeeting() : saveReport('COMPLETED_AS_NOT_HAPPENED');
+          }
+          return confirm === 'delete' ? deleteMeeting() : _getVariant21();
+        }}>{_renderContent48()}</button></div>
+      </Dialog>;
+  }
+  return <AppShell role={role}>
+    <RouteLeaveGuard when={() => {
+      return dirtyRef.current;
+    }} />
+    <div className="tm-meeting-report">
+      <nav className="tm-meeting-breadcrumbs" aria-label="Навигационная цепочка"><Link to={role === 'TRACKER' ? '/my-meetings' : '/streams'}>{_renderContent5()}</Link>
+        {_renderContent7()} / Встреча {meeting.number}</nav>
+      <div className="tm-page-heading"><div><h1>{_renderContent8()}{_renderContent9()} {_renderContent0()}</h1>
+        <p>{_renderContent1()}{_renderContent10()}</p></div>
+        <div className="tm-meeting-heading-actions">{_renderContent11()}
+          <button type="button" className="tm-meeting-close" aria-label="Закрыть" onClick={() => {
+            if (dataRouter || !dirtyRef.current || window.confirm('В отчёте есть несохранённые изменения. Уйти без сохранения?')) navigate(closeTarget, {
+              state: closeState
+            });
+          }}>×</button></div>
+      </div>
+      {_renderContent12()}
+      {_renderContent13()}
+      {_renderContent45()}
+      {_renderContent49()}
     </div>
   </AppShell>;
 }

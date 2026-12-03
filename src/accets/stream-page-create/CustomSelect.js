@@ -42,13 +42,22 @@ const CustomSelect = ({
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    const element = selectRef.current;
+    const handleEscape = event => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setIsOpen(false);
+      element?.querySelector('button')?.focus();
+    };
+    element.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      element.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   return (
-    <div className="custom-select_select-cont" ref={selectRef} onKeyDown={event => {
-      if (event.key === 'Escape') { event.stopPropagation(); setIsOpen(false); selectRef.current?.querySelector('button')?.focus(); }
-    }}>
+    <div className="custom-select_select-cont" ref={selectRef}>
       {!showCustomInput ? (
         <button type="button"
           className={ `custom-select_select ${isOpen ? 'custom-select_remove-above-border-radius' : '' }` }

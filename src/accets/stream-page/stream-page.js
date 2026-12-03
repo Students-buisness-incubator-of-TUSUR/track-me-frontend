@@ -44,13 +44,14 @@ export default function Stream() {
     const numberOfCheckboxes = year - 2015;
 const [userRole, setUserRole] = useState('');
     // Убираем использование и проверку токена
-    const fetchData = useCallback(async (filters = {filters: []}, signal) => {
+    const fetchData = useCallback(async (filters, signal) => {
+        const requestFilters = filters ?? { filters: [] };
         setLoading(true);
         setError(null);
         try {
             const sortParams = 'startDate,desc&sort=name,asc';
             const response = await axios.post(`${backendHost}/api/v1/admin/streams?page=${page}&size=6&sort=${sortParams}`,
-                filters,
+                requestFilters,
                 {   
                     ...getCsrfConfig(),
                     headers: {
@@ -64,8 +65,8 @@ const [userRole, setUserRole] = useState('');
             if (signal?.aborted) return;
             setData(response.data);
             setLoadedPage(page);
-        } catch (error) {
-            if (!signal?.aborted) setError(error.message);
+        } catch (error_) {
+            if (!signal?.aborted) setError(error_.message);
         } finally {
             if (!signal?.aborted) setLoading(false);
         }
@@ -119,9 +120,9 @@ const [userRole, setUserRole] = useState('');
             setAllCardsLoaded(true);
 
             return combinedCards;
-        } catch (err) {
-            console.error("Error fetching all streams:", err);
-            setError(err.message);
+        } catch (error_) {
+            console.error("Error fetching all streams:", error_);
+            setError(error_.message);
             setAllCards([]);
             setAllCardsLoaded(true);
 
@@ -155,8 +156,8 @@ const [userRole, setUserRole] = useState('');
 
             const imageUrl = URL.createObjectURL(response.data);
             return imageUrl;
-        } catch (error) {
-            console.error('Ошибка при загрузке изображения:', error);
+        } catch (error_) {
+            console.error('Ошибка при загрузке изображения:', error_);
             return null;
         }
     }, [backendHost]);
@@ -190,7 +191,7 @@ const [userRole, setUserRole] = useState('');
                 withCredentials: true
             });
             setCheckboxesData2(response.data);
-        } catch (error) {
+        } catch (error_) {
             setError("Ошибка загрузки чекбоксов рынков");
         }
     }, [backendHost]);

@@ -24,18 +24,7 @@ const shortDate = value => value ? new Date(`${String(value).slice(0, 10)}T12:00
 const readSession = key => { try { return JSON.parse(sessionStorage.getItem(key)) || {}; } catch { return {}; } };
 
 async function catalog(request) {
-  const items = [];
-  let page = 0;
-  let count = 1;
-  do {
-    const response = await request(page);
-    if (!response.ok) throw new Error('Не удалось загрузить фильтры');
-    const data = await response.json();
-    items.push(...(data.content || []));
-    count = data.page?.totalPages || data.totalPages || 1;
-    page += 1;
-  } while (page < count);
-  return items;
+  return readAllPages(request);
 }
 
 export function teamFilters({ query, status, stream, tracker, mine, username, admin, completed, markets, trls, years, today }) {
@@ -43,11 +32,12 @@ export function teamFilters({ query, status, stream, tracker, mine, username, ad
   if (query.trim()) filters.push({ fieldName: 'name', type: 'LIKE', value: query.trim() });
   if (status) filters.push({ fieldName: 'status', type: 'EQ', value: status });
   if (stream) filters.push({ fieldName: 'streams.name', type: 'EQ', value: stream });
-  const targetUser = admin ? tracker || (mine ? username : '') : username;
+  let targetUser = username;
+  if (admin) targetUser = tracker || (mine ? username : '');
   if (targetUser) filters.push({ fieldName: 'username', type: 'EQ', value: targetUser });
   if (!completed) {
-    filters.push({ fieldName: 'streams.startDate', type: 'LTE', value: today });
-    filters.push({ fieldName: 'streams.endDate', type: 'GTE', value: today });
+    filters.push({ fieldName: 'streams.startDate', type: 'LTE', value: today },
+      { fieldName: 'streams.endDate', type: 'GTE', value: today });
   }
   if (markets.length) filters.push({ fieldName: 'ntiMarkets.name', type: 'IN', values: markets });
   if (trls.length) filters.push({ fieldName: 'readinessLevel', type: 'IN', values: trls });
@@ -55,10 +45,7 @@ export function teamFilters({ query, status, stream, tracker, mine, username, ad
   return filters;
 }
 
-async function nextMeeting(teamId, signal) {
-  let page = 0;
-  let count = 1;
-  do {
+async function nextMeeting(teamId, signal, page = 0) {
     const params = new URLSearchParams({ teamCardId: teamId, page, size: 100, sort: 'startDate,asc' });
     const response = await fetch(`${backendURLMeeting}/api/v1/meetings?${params}`, { credentials: 'include', signal });
     if (!response.ok) throw new Error('Не удалось загрузить встречи');
@@ -66,10 +53,35 @@ async function nextMeeting(teamId, signal) {
     const upcoming = (data.content || []).filter(meeting => meeting.status === 'SCHEDULED' && new Date(meeting.startDate) > new Date())
       .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
     if (upcoming.length) return upcoming[0].startDate;
-    count = data.page?.totalPages || data.totalPages || 1;
-    page += 1;
-  } while (page < count);
-  return null;
+    const count = data.page?.totalPages || data.totalPages || 1;
+    return page + 1 < count ? nextMeeting(teamId, signal, page + 1) : null;
+}
+
+function teamHeading(selectedTracker, admin) {
+  if (selectedTracker) return 'Команды трекера';
+  return admin ? 'Команды' : 'Мои команды';
+}
+
+function teamStatus(card) {
+  if (card.passive) return 'Отчислена';
+  if (card.enabled === false) return 'Завершена';
+  return statuses[card.status] || 'Нет статуса';
+}
+
+function nextMeetingLabel(date) {
+  if (date === undefined) return '—';
+  if (date === null) return 'Не запланирована';
+  return new Date(date).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+async function loadNextMeetings(list, signal, isActive, onBatch, offset = 0) {
+  if (!isActive() || offset >= list.length) return;
+  const batch = list.slice(offset, offset + meetingBatchSize);
+  const dates = await Promise.allSettled(batch.map(card => nextMeeting(card.id, signal)));
+  if (!isActive()) return;
+  onBatch(Object.fromEntries(dates.flatMap((result, index) =>
+    result.status === 'fulfilled' ? [[batch[index].id, result.value]] : [])));
+  return loadNextMeetings(list, signal, isActive, onBatch, offset + meetingBatchSize);
 }
 
 export default function TrackerPage() {
@@ -112,12 +124,14 @@ export default function TrackerPage() {
   const listStart = usePaginationScroll(page, !loading && !error && loadedPage === page);
   const legacyStream = location.pathname === '/team-cards' && !selectedTracker ? localStorage.getItem('streamId') || '' : '';
   const selectedStream = params.get('stream') === 'all' ? '' : params.get('stream') || legacyStream;
-  const orderMode = selectedStream ? 'stream' : admin && !selectedTracker && !mine ? 'all' : 'personal';
+  let orderMode = 'personal';
+  if (admin && !selectedTracker && !mine) orderMode = 'all';
+  if (selectedStream) orderMode = 'stream';
   const streamName = streams.find(stream => String(stream.id) === selectedStream)?.name || '';
   const filters = JSON.stringify(teamFilters({ query, status, stream: streamName, tracker: selectedTracker, mine, username, admin,
     completed, passive, markets, trls, years, today: todayKey() }));
   const marketOptions = [...new Map(streams.flatMap(stream => (stream.ntiMarkets || []).map(market => [market.name, market]))).values()];
-  const yearOptions = [...new Set(streams.map(stream => stream.startDate?.slice(0, 4)).filter(Boolean))].sort().reverse();
+  const yearOptions = [...new Set(streams.map(stream => stream.startDate?.slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
   const activeFilters = Boolean(query || status || selectedStream || selectedTracker || mine || completed || passive || markets.length || trls.length || years.length);
   const groups = useMemo(() => {
     const ordered = orderTrackerTeams(cards, streams, todayKey(), { mode: orderMode, streamId: selectedStream }).cards;
@@ -190,13 +204,9 @@ export default function TrackerPage() {
       setLoading(false);
       // ponytail: a large stream stays on one page; read at most 18 histories in parallel
       // until the team-list DTO exposes nextMeeting.
-      for (let offset = 0; active && offset < list.length; offset += meetingBatchSize) {
-        const batch = list.slice(offset, offset + meetingBatchSize);
-        const dates = await Promise.allSettled(batch.map(card => nextMeeting(card.id, controller.signal)));
-        if (active) setNextDates(previous => ({ ...previous, ...Object.fromEntries(dates.flatMap((result, index) =>
-          result.status === 'fulfilled' ? [[batch[index].id, result.value]] : [])) }));
-      }
-    }).catch(failure => { if (active) { setError(failure.message || 'Не удалось загрузить команды'); setLoading(false); } });
+      await loadNextMeetings(list, controller.signal, () => active,
+        dates => setNextDates(previous => ({ ...previous, ...dates })));
+    }).catch(error_ => { if (active) { setError(error_.message || 'Не удалось загрузить команды'); setLoading(false); } });
     return () => { active = false; controller.abort(); };
   }, [role, username, admin, page, filters, attempt, setParams, passive, selectedStream, streamName, catalogLoaded, streams, orderMode]);
 
@@ -248,9 +258,56 @@ export default function TrackerPage() {
     setExpanded(previous => ({ ...previous, [key]: !previous[key] }));
   }
 
+  function renderTeamCount() {
+    if (loading) return 'Загружаем команды…';
+    if (totalElements == null) return `На странице: ${cards.length}`;
+    return `Всего команд: ${totalElements}`;
+  }
+
+  function renderTeams() {
+    if (loading) return <output className="tm-admin-teams-empty">Загрузка команд…</output>;
+    if (error) return <div className="tm-admin-teams-empty" role="alert"><h2>Не получилось загрузить команды</h2><p>{error}</p>
+        <button className="tm-admin-teams-button tm-admin-teams-primary" type="button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>;
+    if (!cards.length) return <div className="tm-admin-teams-empty"><h2>{activeFilters ? 'Ничего не найдено' : 'Пока нет команд'}</h2><p>{activeFilters ? 'Измените условия поиска или сбросьте фильтры.' : 'Создайте команду, чтобы начать работу.'}</p></div>;
+    return <div className="tm-admin-team-groups">{groups.map(group => {
+          const shown = expanded[group.key] ? group.cards : group.cards.slice(0, 5);
+          const finished = group.stream.active === false || Boolean(group.stream.endDate && group.stream.endDate < todayKey());
+          return <section className="tm-admin-team-group" key={group.key}>
+            <h2><button type="button" aria-expanded={!collapsed[group.key]} aria-controls={`teams-${group.key}`} onClick={() => toggleGroup(group.key)}>
+              <span><strong>{group.stream.name || 'Без потока'}</strong><small>Команд на странице: {group.cards.length}
+                {group.stream.startDate && ` · ${shortDate(group.stream.startDate)} – ${shortDate(group.stream.endDate)}`}{finished && ' · Завершён'}</small></span>
+              <span aria-hidden="true">{collapsed[group.key] ? '+' : '−'}</span></button></h2>
+            {!collapsed[group.key] && <div id={`teams-${group.key}`}>
+              <table className="tm-admin-team-table" id={`teams-table-${group.key}`}><caption className="tm-admin-teams-sr">Команды потока {group.stream.name || 'Без потока'}</caption>
+                <thead><tr><th scope="col">Команда</th>{admin && <th scope="col">Трекер</th>}<th scope="col">Статус последней встречи</th><th scope="col">Оценка</th><th scope="col">Встречи</th><th className="tm-admin-team-next" scope="col">Следующая встреча</th><th scope="col"><span className="tm-admin-teams-sr">Действия</span></th></tr></thead>
+                <tbody>{shown.map(card => {
+                  const tracker = trackers.find(tracker => tracker.username === card.username);
+                  const state = { from: location.pathname + location.search + location.hash, returnState: location.state, page, returnCardId: card.id };
+                  const date = nextDates[card.id];
+                  const canEdit = !finished && (admin || (!card.passive && card.enabled !== false));
+                  const editParams = new URLSearchParams();
+                  if (card.userId) editParams.set('userId', card.userId);
+                  const editQuery = editParams.size ? '?' + editParams : '';
+                  return <tr key={card.id} id={`team-${card.id}`} data-card-id={card.id}>
+                    <th scope="row"><Link to={`/teamcard/${card.id}`} state={state} onClick={() => remember(card)}>{card.name}</Link></th>
+                    {admin && <td data-label="Трекер">{card.username ? <Link to={`/profile/${encodeURIComponent(card.username)}`}>{tracker?.fullName || card.username}</Link> : '—'}</td>}
+                    <td data-label="Статус последней встречи"><span className={`tm-admin-team-status tm-admin-team-status-${card.passive ? 'passive' : card.status}`}>{teamStatus(card)}</span></td>
+                    <td data-label="Оценка">{card.averageGrade == null || !Number.isFinite(Number(card.averageGrade)) ? '—' : Number(card.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td data-label="Встречи">{card.meetingsCompletedCount ?? '—'}{group.stream.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
+                    <td className="tm-admin-team-next" data-label="Следующая встреча">{nextMeetingLabel(date)}</td>
+                    <td className="tm-admin-team-actions">{canEdit && <Link to={`/teamcard/${card.id}/edit${editQuery}`} state={{ ...state, streamId: group.stream.id }} onClick={() => remember(card)} aria-label={`Редактировать команду ${card.name}`}>Редактировать</Link>}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+              {group.cards.length > 5 && <button className="tm-admin-teams-show-more" type="button" aria-expanded={Boolean(expanded[group.key])} aria-controls={`teams-table-${group.key}`} onClick={() => toggleExpanded(group.key)}>{expanded[group.key] ? 'Свернуть до 5 команд' : `Показать ещё ${group.cards.length - 5} команд`}</button>}
+            </div>}
+          </section>;
+        })}</div>;
+  }
+
   return <AppShell role={role}><div className="tm-admin-teams tm-pagination-start" ref={listStart}>
-    <div className="tm-admin-teams-heading"><div><h1>{selectedTracker ? 'Команды трекера' : admin ? 'Команды' : 'Мои команды'}</h1>
-      <p>{loading ? 'Загружаем команды…' : totalElements == null ? `На странице: ${cards.length}` : `Всего команд: ${totalElements}`}</p></div>
+    <div className="tm-admin-teams-heading"><div><h1>{teamHeading(selectedTracker, admin)}</h1>
+      <p>{renderTeamCount()}</p></div>
       <Link className="tm-admin-teams-button tm-admin-teams-primary" to={selectedStream ? `/teamcard/create?streamId=${encodeURIComponent(selectedStream)}` : '/teamcard/create'} state={{ from: location.pathname + location.search + location.hash, returnState: location.state, page }}>Создать команду</Link></div>
     <div className="tm-admin-teams-toolbar">
       <label className="tm-admin-teams-search"><span className="tm-admin-teams-sr">Поиск команды</span><input type="search" placeholder="Поиск по команде" value={query} onChange={event => update('q', event.target.value)} /></label>
@@ -283,43 +340,7 @@ export default function TrackerPage() {
       {[...markets.map(value => ['market', value]), ...trls.map(value => ['trl', value]), ...years.map(value => ['year', value])].map(([key, value]) => <button key={key + value} type="button" onClick={() => update(key, value, true)}>{value} ×</button>)}
       <button type="button" onClick={reset}>Сбросить фильтры</button>
     </div>}
-    {loading ? <div className="tm-admin-teams-empty" role="status">Загрузка команд…</div>
-      : error ? <div className="tm-admin-teams-empty" role="alert"><h2>Не получилось загрузить команды</h2><p>{error}</p>
-        <button className="tm-admin-teams-button tm-admin-teams-primary" type="button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>
-      : !cards.length ? <div className="tm-admin-teams-empty"><h2>{activeFilters ? 'Ничего не найдено' : 'Пока нет команд'}</h2><p>{activeFilters ? 'Измените условия поиска или сбросьте фильтры.' : 'Создайте команду, чтобы начать работу.'}</p></div>
-      : <div className="tm-admin-team-groups">{groups.map(group => {
-          const shown = expanded[group.key] ? group.cards : group.cards.slice(0, 5);
-          const finished = group.stream.active === false || Boolean(group.stream.endDate && group.stream.endDate < todayKey());
-          return <section className="tm-admin-team-group" key={group.key}>
-            <h2><button type="button" aria-expanded={!collapsed[group.key]} aria-controls={`teams-${group.key}`} onClick={() => toggleGroup(group.key)}>
-              <span><strong>{group.stream.name || 'Без потока'}</strong><small>Команд на странице: {group.cards.length}
-                {group.stream.startDate && ` · ${shortDate(group.stream.startDate)} – ${shortDate(group.stream.endDate)}`}{finished && ' · Завершён'}</small></span>
-              <span aria-hidden="true">{collapsed[group.key] ? '+' : '−'}</span></button></h2>
-            {!collapsed[group.key] && <div id={`teams-${group.key}`}>
-              <table className="tm-admin-team-table" id={`teams-table-${group.key}`}><caption className="tm-admin-teams-sr">Команды потока {group.stream.name || 'Без потока'}</caption>
-                <thead><tr><th scope="col">Команда</th>{admin && <th scope="col">Трекер</th>}<th scope="col">Статус последней встречи</th><th scope="col">Оценка</th><th scope="col">Встречи</th><th className="tm-admin-team-next" scope="col">Следующая встреча</th><th scope="col"><span className="tm-admin-teams-sr">Действия</span></th></tr></thead>
-                <tbody>{shown.map(card => {
-                  const tracker = trackers.find(tracker => tracker.username === card.username);
-                  const state = { from: location.pathname + location.search + location.hash, returnState: location.state, page, returnCardId: card.id };
-                  const date = nextDates[card.id];
-                  const canEdit = !finished && (admin || (!card.passive && card.enabled !== false));
-                  const editParams = new URLSearchParams();
-                  if (card.userId) editParams.set('userId', card.userId);
-                  return <tr key={card.id} id={`team-${card.id}`} data-card-id={card.id}>
-                    <th scope="row"><Link to={`/teamcard/${card.id}`} state={state} onClick={() => remember(card)}>{card.name}</Link></th>
-                    {admin && <td data-label="Трекер">{card.username ? <Link to={`/profile/${encodeURIComponent(card.username)}`}>{tracker?.fullName || card.username}</Link> : '—'}</td>}
-                    <td data-label="Статус последней встречи"><span className={`tm-admin-team-status tm-admin-team-status-${card.passive ? 'passive' : card.status}`}>{card.passive ? 'Отчислена' : card.enabled === false ? 'Завершена' : statuses[card.status] || 'Нет статуса'}</span></td>
-                    <td data-label="Оценка">{card.averageGrade == null || !Number.isFinite(Number(card.averageGrade)) ? '—' : Number(card.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td data-label="Встречи">{card.meetingsCompletedCount ?? '—'}{group.stream.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
-                    <td className="tm-admin-team-next" data-label="Следующая встреча">{date === undefined ? '—' : date === null ? 'Не запланирована' : new Date(date).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
-                    <td className="tm-admin-team-actions">{canEdit && <Link to={`/teamcard/${card.id}/edit${editParams.size ? `?${editParams}` : ''}`} state={{ ...state, streamId: group.stream.id }} onClick={() => remember(card)} aria-label={`Редактировать команду ${card.name}`}>Редактировать</Link>}</td>
-                  </tr>;
-                })}</tbody>
-              </table>
-              {group.cards.length > 5 && <button className="tm-admin-teams-show-more" type="button" aria-expanded={Boolean(expanded[group.key])} aria-controls={`teams-table-${group.key}`} onClick={() => toggleExpanded(group.key)}>{expanded[group.key] ? 'Свернуть до 5 команд' : `Показать ещё ${group.cards.length - 5} команд`}</button>}
-            </div>}
-          </section>;
-        })}</div>}
+    {renderTeams()}
     {totalPages > 1 && !loading && !error && <nav className="tm-admin-teams-pagination" aria-label="Страницы команд">
       <button className="tm-admin-teams-button" type="button" disabled={page === 0} onClick={() => update('page', String(page - 1))}>Назад</button>
       <span>Страница {page + 1} из {totalPages}</span>

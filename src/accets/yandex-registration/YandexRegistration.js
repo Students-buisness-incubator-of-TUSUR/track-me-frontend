@@ -73,7 +73,8 @@ export default function YandexRegistration() {
                     setOrganizations(data);
                     setValues(previous => ({ ...previous, organizationId: data.some(item => item.id === previous.organizationId) ? previous.organizationId : '' }));
                 }
-            } catch (error) {
+            } catch {
+                // A failed catalogue request must leave registration unavailable until retry.
                 if (active) { setOrganizations([]); setOrganizationsError('Не удалось загрузить организации. Повторите попытку.'); }
             } finally { if (active) setOrganizationsLoading(false); }
         }

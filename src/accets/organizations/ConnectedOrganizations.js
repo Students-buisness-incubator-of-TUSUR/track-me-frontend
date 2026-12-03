@@ -23,7 +23,7 @@ export default function ConnectedOrganizations() {
     setData(null); setUsers(null); setError(''); setUserError('');
     (organizationId ? getOrganization(organizationId, controller.signal) : listOrganizations(controller.signal))
       .then(value => { if (generation.current === current) setData(value); })
-      .catch(failure => { if (generation.current === current && failure.name !== 'AbortError') setError(failure.message); });
+      .catch(error_ => { if (generation.current === current && error_.name !== 'AbortError') setError(error_.message); });
     if (organizationId) listOrganizationUsers(organizationId)
       .then(value => { if (generation.current === current) setUsers(value); })
       .catch(() => { if (generation.current === current) setUserError('Не удалось загрузить пользователей организации.'); });

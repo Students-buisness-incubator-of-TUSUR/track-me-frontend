@@ -11,7 +11,7 @@
 .tm-team-status-filter summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 14px; border: 1px solid #8c8496; border-radius: 12px; background: #fff; color: #1f1b20; list-style: none; cursor: pointer; }
 .tm-team-status-filter summary::-webkit-details-marker { display: none; }
 .tm-team-status-filter summary:focus-visible { outline: 2px solid #8338eb; outline-offset: 3px; }
-.tm-team-status-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 12; width: 320px; max-width: calc(100vw - 32px); padding: 20px; border: 1px solid #e6e0ef; border-radius: 16px; background: #fff; box-shadow: 0 12px 32px #201b241a; }
+.tm-team-status-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 12; width: 320px; min-width: 0; max-width: calc(100vw - 32px); margin: 0; padding: 20px; border: 1px solid #e6e0ef; border-radius: 16px; background: #fff; box-shadow: 0 12px 32px #201b241a; }
 .tm-team-status-menu strong { display: block; margin-bottom: 12px; font-size: 16px; }
 .tm-team-status-menu > label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 .tm-team-status-menu input { width: 18px; height: 18px; accent-color: #8338eb; }

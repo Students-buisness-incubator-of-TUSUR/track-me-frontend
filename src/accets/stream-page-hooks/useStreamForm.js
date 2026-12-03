@@ -51,7 +51,7 @@ const formatDate = (dateStr) => {
       if (!response.ok) throw new Error('Network error');
       const data = await response.json();
       setCheckboxesData2(data);
-    } catch (error) {
+    } catch (error_) {
       setError('Не удалось загрузить данные для чекбоксов.');
     }
   }, [backendHost]);
@@ -64,7 +64,7 @@ const formatDate = (dateStr) => {
       if (!response.ok) return null;
       const blob = await response.blob();
       return URL.createObjectURL(blob);
-    } catch (error) {
+    } catch (error_) {
       return null;
     }
   }, [backendHost]);
@@ -105,7 +105,7 @@ const formatDate = (dateStr) => {
     }
     const imageUrl = await fetchStreamImage(streamId);
     if (imageUrl) setImage(imageUrl);
-  } catch (error) {
+  } catch (error_) {
     setError('Не удалось загрузить данные потока.');
   }
 }, [backendHost, streamId, fetchStreamImage, meetingOptions]);
@@ -218,7 +218,7 @@ const deleteStream = async () => {
     
     alert('Поток успешно удален!');
     navigate('/streams');
-  } catch (error) {
+  } catch (error_) {
     setError('Не удалось удалить поток.');
   }
 };
@@ -275,6 +275,39 @@ if (meetingsCount === 'custom' && (Number(customMeetingsCount) < 1 || Number(cus
   return true;
 };
 
+  async function uploadStreamCover(isEditMode, streamResult) {
+    if (imageFile) {
+      const formData = new FormData();
+      formData.append('file', imageFile);
+      const imageResponse = await fetch(
+        `${backendHost}/api/v1/streams/${savedStreamRef.current.id}/image`,
+        {
+          method: 'POST',
+          headers: { ...getCsrfConfigForFetch() },
+          credentials: 'include',
+          body: formData,
+        }
+      );
+      if (!imageResponse.ok) throw new Error('Image upload failed');
+    } else if (!isEditMode && !openStreamDetails) {
+      const defaultImageResponse = await fetch('rabbit.png');
+      if (!defaultImageResponse.ok) throw new Error('Default image fetch failed');
+      const defaultImageBlob = await defaultImageResponse.blob();
+      const formData = new FormData();
+      formData.append('file', defaultImageBlob, 'rabbit.png');
+      const imageResponse = await fetch(
+        `${backendHost}/api/v1/streams/${streamResult.id}/image`,
+        {
+          method: 'POST',
+          headers: { ...getCsrfConfigForFetch() },
+          credentials: 'include',
+          body: formData,
+        }
+      );
+      if (!imageResponse.ok) throw new Error('Image upload failed');
+    }
+  }
+
   const handleSubmit = async (isEditMode = false) => {
   if (savingRef.current) return;
   setError('');
@@ -311,36 +344,7 @@ const requestData = {
     const streamResult = await response.json();
     savedStreamRef.current = { ...streamResult, id: savedId ?? streamResult.id };
 
-    if (imageFile) {
-      const formData = new FormData();
-      formData.append('file', imageFile);
-      const imageResponse = await fetch(
-        `${backendHost}/api/v1/streams/${savedStreamRef.current.id}/image`,
-        {
-          method: 'POST',
-          headers: { ...getCsrfConfigForFetch() },
-          credentials: 'include',
-          body: formData,
-        }
-      );
-      if (!imageResponse.ok) throw new Error('Image upload failed');
-    } else if (!isEditMode && !openStreamDetails) {
-      const defaultImageResponse = await fetch('rabbit.png');
-      if (!defaultImageResponse.ok) throw new Error('Default image fetch failed');
-      const defaultImageBlob = await defaultImageResponse.blob();
-      const formData = new FormData();
-      formData.append('file', defaultImageBlob, 'rabbit.png');
-      const imageResponse = await fetch(
-        `${backendHost}/api/v1/streams/${streamResult.id}/image`,
-        {
-          method: 'POST',
-          headers: { ...getCsrfConfigForFetch() },
-          credentials: 'include',
-          body: formData,
-        }
-      );
-      if (!imageResponse.ok) throw new Error('Image upload failed');
-    }
+    await uploadStreamCover(isEditMode, streamResult);
 
     alert(isEditMode ? 'Поток успешно обновлен!' : 'Поток успешно создан!');
     localStorage.setItem("streamName", streamResult.name)
@@ -348,13 +352,14 @@ const requestData = {
     localStorage.setItem("streamSDate", streamResult.startDate)
     localStorage.setItem("streamEDate", streamResult.endDate)
     navigate(openStreamDetails ? `/streams/${encodeURIComponent(savedStreamRef.current.id)}` : '/team-cards');
-  } catch (error) {
+  } catch (error_) {
+    const operationError = isEditMode
+      ? 'Не удалось обновить поток или загрузить изображение.'
+      : 'Не удалось создать поток или загрузить изображение.';
     setError(
       openStreamDetails && !isEditMode && savedStreamRef.current
         ? 'Поток уже создан, но сохранение данных или обложки не завершено. Повторная попытка обновит этот поток.'
-        : isEditMode
-        ? 'Не удалось обновить поток или загрузить изображение.'
-        : 'Не удалось создать поток или загрузить изображение.'
+        : operationError
     );
   } finally {
     savingRef.current = false;

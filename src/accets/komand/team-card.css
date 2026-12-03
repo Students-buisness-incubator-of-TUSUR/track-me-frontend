@@ -12,10 +12,10 @@
 .team-card_close-button{width:44px;padding:10px;order:10;display:grid;place-items:center}
 .team-card_close-button svg{width:20px;height:20px}
 .team-card_team-rating{background:white;border:1px solid #e6e0ef;border-radius:12px;padding:10px 16px;font-size:24px;font-weight:700}
-.team-card_rating-green{color:#07814d}.team-card_rating-yellow{color:#9b6800}.team-card_rating-red{color:#b42318}
+.team-card_rating-green{color:#006b3c}.team-card_rating-yellow{color:#9b6800}.team-card_rating-red{color:#b42318}
 .team-card_passive-badge{color:#b42318;padding:12px 0;font-size:14px;font-weight:600}
 .team-card_passive-toggle-expel,.team-card_deactivate-button{color:#b42318;border-color:#e5aaa5}
-.team-card_passive-toggle-return{color:#07814d}
+.team-card_passive-toggle-return{color:#006b3c}
 .team-card_summary{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
 .team-card_summary .team-card_team-rating{padding:0;border:0;font-size:28px;line-height:1.2}
 .team-card_summary>div{background:white;border:1px solid #e6e0ef;padding:20px;border-radius:20px;display:flex;flex-direction:column;gap:8px;min-height:108px}
@@ -57,13 +57,13 @@
 .team-card_meeting-row{display:grid;grid-template-columns:90px minmax(0,1fr) minmax(0,1fr) 84px;align-items:center;gap:12px;padding:20px 0;border-top:1px solid #eee8f6;min-width:0}
 .team-card_meetings-button{border:0;border-radius:12px;padding:12px 16px;min-height:44px;font-size:14px;background:#8133f1;color:white}
 .team-card_meeting-row .team-card_meetings-button{padding:0;background:transparent;color:#1f1b20;text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
-.team-card_meeting-status-label{font-size:11px;line-height:1.4;border-radius:999px;padding:4px 8px;background:#f4f1fa;color:#726b7a}
-.team-card_meeting-status-completed .team-card_meeting-status-label{background:#eaf7ef;color:#07814d}
+.team-card_meeting-status-label{font-size:11px;line-height:1.4;border-radius:999px;padding:4px 8px;background:#f4f1fa;color:#726b7a;display:inline-flex;align-items:center;min-height:24px}
+.team-card_meeting-status-completed .team-card_meeting-status-label{background:#eaf7ef;color:#006b3c}
 .team-card_meeting-status-not-happened .team-card_meeting-status-label{background:#fff0ed;color:#b42318}
 .team-card_meeting-status-scheduled .team-card_meeting-status-label{background:#f4edff;color:#8133f1}
 .team-card_meeting-date{border:0;color:#1f1b20;text-decoration:underline;text-underline-offset:3px;padding:8px 0;background:transparent;text-align:left;min-height:44px;font-size:14px}
 .team-card_meeting-date small{display:block;margin-top:4px;font-size:12px;color:#726b7a;text-decoration:none}
-.team-card_team-status{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.team-card_team-status{font-size:12px;line-height:1.5;overflow-wrap:anywhere;align-self:center;min-height:24px}
 .team-card_status-value{display:flex;align-items:center;gap:6px}
 .team-card_status-value svg{flex:none;width:18px;height:18px}
 .team-card_status-OK svg{color:#008647}
@@ -78,7 +78,7 @@
 .team-card_stream-data{display:flex;flex-wrap:wrap;gap:16px}
 .team-card_header-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .team-card_header-tags .team-card_market { padding: 2px 8px; font-size: 12px; line-height: 18px; }
-.team-card_room-link{color:#8133f1;font-size:14px;overflow-wrap:anywhere}
+.team-card_room-link{color:#8133f1;font-size:14px;overflow-wrap:anywhere;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .team-card_error-message{position:relative;margin:12px auto;width:min(1200px,calc(100% - 32px));padding:16px;border:1px solid #e5aaa5;border-radius:12px;color:#a12e25;background:#fff3f1;font:14px/1.5 var(--text-font,Montserrat,sans-serif)}
 .team-card_confirm-modal-overlay{position:fixed;inset:0;width:100%;height:100%;z-index:9999;display:flex;justify-content:center;align-items:center;padding:16px;background:#1f1b2066;border:0}
 .team-card_confirm-modal{box-sizing:border-box;max-width:440px;width:100%;background:white;color:#1f1b20;padding:28px;border-radius:20px;font:14px/1.6 var(--text-font,Montserrat,sans-serif)}
@@ -95,11 +95,10 @@
 .team-card_main .text-box_container.team-card_field-description-input { box-sizing: border-box; width: 100%; height: auto; min-height: 120px; padding: 12px; border: 1px solid #8c8496; border-radius: 12px; background: #fff; }
 .team-card_main .text-box_container.team-card_field-description-input:focus-within { border-color: #8338eb; outline: 2px solid #8338eb; outline-offset: 2px; }
 .team-card_main .team-card_field-description-input textarea:focus-visible { outline: none; box-shadow: none; }
-.team-card_main .text-box_container.team-card_field-description-input:has(textarea[readonly]) { border: 0; padding: 0; background: transparent; outline: none; }
+.team-card_main .text-box_container.team-card_field-description-input:has(textarea[readonly]) { border: 0; padding: 0; background: transparent; outline: none; min-height: 0; }
 
 .team-card_fields h2 { padding-bottom: 10px; }
 .team-card_main .team-card_fields .input-box_container:has(input[readonly]) { min-height: 24px; }
-.team-card_main .text-box_container.team-card_field-description-input:has(textarea[readonly]) { min-height: 0; }
 .team-card_main .team-card_field-description-input textarea { min-height: 200px; height: auto; line-height: 1.5; resize: vertical; }
 .team-card_edit-container { width: min(720px, 100%); margin: 0 auto; }
 .team-card_edit-breadcrumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; color: #726b7a; font-size: 13px; line-height: 18px; }
@@ -138,9 +137,6 @@
 .team-card_tracker-name{display:flex;align-items:center;gap:10px}
 .team-card_avatar{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;background:#f4edff;color:#8338eb;font-size:12px;font-weight:500}
 .team-card_room{min-width:0}
-.team-card_room-link{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .team-card_fields:not(.team-card_edit-form){padding:20px;gap:16px}
 .team-card_people{display:block}
-.team-card_meeting-status-label{display:inline-flex;align-items:center;min-height:24px}
-.team-card_team-status{align-self:center;min-height:24px}
 @media(max-width:767px){.team-card_fields:not(.team-card_edit-form){padding:20px 16px}}

@@ -20,7 +20,7 @@
 .tm-scheduler-hint { margin: 12px 0; color: #726b7a; font-size: 12px; line-height: 18px; }
 .tm-scheduler .create-button, .tm-scheduler-cancel { width: auto; padding: 10px 16px; min-height: 44px; border-radius: 12px; font: inherit; font-weight: 600; }
 .tm-scheduler .create-button { background: #8338eb; border: 1px solid #8338eb; color: #fff; }
-.tm-scheduler .create-button:disabled { background: #e6e0ef; border-color: #e6e0ef; color: #726b7a; }
+.tm-scheduler .create-button:disabled { background: #e6e0ef; border-color: #e6e0ef; color: #5b5463; }
 .tm-scheduler-cancel { margin-left: 12px; border: 1px solid #8c8496; color: #1f1b20; background: #fff; cursor: pointer; }
 .tm-scheduler .error-message { position: static; margin: 12px 0; border: 1px solid #ecc4ce; background: #fff5f7; border-radius: 12px; color: #a42636; font-size: 13px; }
 .tm-scheduler .error-close { border: 0; background: transparent; color: inherit; min-width: 32px; min-height: 32px; cursor: pointer; }

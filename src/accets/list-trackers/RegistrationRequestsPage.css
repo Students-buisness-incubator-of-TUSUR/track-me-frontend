@@ -45,3 +45,5 @@
   .tm-registration-notice { flex-wrap: wrap; gap: 8px; }
   .tm-registration-dialog-actions .tm-button { flex: 1; }
 }
+.tm-registration-role-filters { min-width: 0; padding: 0; border: 0; }
+output.tm-registration-notice, output.tm-registration-state { display: block; }

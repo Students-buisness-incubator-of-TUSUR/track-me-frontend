@@ -71,7 +71,7 @@ const CustomDateTimePicker = ({ value, onChange = () => {}, min, max, disabled, 
                 month: 'long',
                 year: 'numeric'
             })} ${selectedTime}`;
-        } catch (e) {
+        } catch (error) {
             return selectedDate;
         }
     };
@@ -136,18 +136,9 @@ const CustomDateTimePicker = ({ value, onChange = () => {}, min, max, disabled, 
             const isSelected = dateString === selectedDate;
             
             // Проверяем ограничения min/max
-            let isDisabled = false;
-            
-            if (min) {
-                const minDate = min.split('T')[0];
-                if (dateString < minDate) isDisabled = true;
-            }
-            
-            if (max) {
-                const maxDate = max.split('T')[0];
-                if (dateString > maxDate) isDisabled = true;
-            }
-            if (disabled || isDateDisabled?.(dateString)) isDisabled = true;
+            const minDate = min?.split('T')[0];
+            const maxDate = max?.split('T')[0];
+            const isDisabled = disabled || Boolean(isDateDisabled?.(dateString)) || Boolean(minDate && dateString < minDate) || Boolean(maxDate && dateString > maxDate);
             
             days.push({
                 date: i,
@@ -197,17 +188,9 @@ const CustomDateTimePicker = ({ value, onChange = () => {}, min, max, disabled, 
 
     return (
         <div className={`custom-datetime-wrapper ${showPicker ? 'open' : ''}${inline ? ' custom-datetime-inline' : ''}`} ref={pickerRef}>
-            {!inline && <div
+            {!inline && <button type="button" disabled={disabled}
     className={`custom-datetime-display ${disabled ? 'disabled' : ''}`}
     onClick={() => !disabled && setShowPicker(!showPicker)}
-    onKeyDown={(e) => {
-        if (!disabled && (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar')) {
-            e.preventDefault();
-            setShowPicker(!showPicker);
-        }
-    }}
-    tabIndex={disabled ? -1 : 0}
-    role="button"
     aria-haspopup="dialog"
     aria-expanded={showPicker}
     aria-label={`Выбрать дату. Текущая дата: ${selectedDate ? formatDisplay() : 'не выбрана'}`}
@@ -216,7 +199,7 @@ const CustomDateTimePicker = ({ value, onChange = () => {}, min, max, disabled, 
     <span className="custom-datetime-icon">
         {showPicker ? '▲' : '▼'}
     </span>
-</div>}
+</button>}
             
             {(inline || (showPicker && !disabled)) && (
                 <div className="custom-datetime-picker">

@@ -1,8 +1,8 @@
 const rolePriority = ['OVERLORD', 'SUPER_ADMIN', 'ADMIN', 'TRACKER'];
 
 export function getPrimaryRole(roles = []) {
-  const normalized = (Array.isArray(roles) ? roles : []).filter(role => typeof role === 'string').map(role => role.replace(/^ROLE_/, ''));
-  return rolePriority.find(role => normalized.includes(role)) || '';
+  const normalized = new Set((Array.isArray(roles) ? roles : []).filter(role => typeof role === 'string').map(role => role.replace(/^ROLE_/, '')));
+  return rolePriority.find(role => normalized.has(role)) || '';
 }
 
 export function getStartPage(roles) {

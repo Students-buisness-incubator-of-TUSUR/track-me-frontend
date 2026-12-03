@@ -3,22 +3,22 @@ import { getPrimaryRole } from '../../utils/user-role';
 // accets/report/ReportPage.js
 import { useState, useEffect, useCallback, useRef } from "react";
 import "./ReportPage.css";
-
 import { ChevronIcon, SortIcon } from "../app-shell/ControlIcons";
-
 import { fetchReportExcel, fetchReports, fetchStreams, fetchTrackers } from "../../services/requests";
 import { passiveTeamsLast } from "../../services/passiveTeamsLast";
 import { readAllPages } from '../../services/read-all-pages';
 import { useGetUserInfo } from "../../services/util";
-
 import Header from "../header/header";
 import PropTypes from "prop-types";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTeamEntryState } from '../../utils/team-navigation';
 import TrackerSummaryReport from './TrackerSummaryReport';
 import WeeklyTeamReports from './WeeklyTeamReports';
-
-export default function ReportPage({ defaultIsActive = true, embedded = false, fixedStreamName = '' }) {
+export default function ReportPage({
+  defaultIsActive = true,
+  embedded = false,
+  fixedStreamName = ''
+}) {
   const teamNavigation = useTeamEntryState();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -41,82 +41,80 @@ export default function ReportPage({ defaultIsActive = true, embedded = false, f
   const requestRef = useRef(0);
 
   // фильтры
-  const [isActive, setIsActive] = useState(() => streamFromUrl || searchParams.get('inactive') === '1' ? false : defaultIsActive);
+  const [isActive, setIsActive] = useState(() => {
+    return streamFromUrl || searchParams.get('inactive') === '1' ? false : defaultIsActive;
+  });
   const [trackerFilterOpen, setTrackerFilterOpen] = useState(false);
   const [streamFilterOpen, setStreamFilterOpen] = useState(false);
-  const [filterTrackers, _setFilterTrackers] = useState(searchParams.get('tracker'));
-  const [filterStreams, _setFilterStreams] = useState(streamFromUrl);
+  const [filterTrackers, setFilterTrackers] = useState(searchParams.get('tracker'));
+  const [filterStreams, setFilterStreams] = useState(streamFromUrl);
   useEffect(() => {
-    _setFilterStreams(streamFromUrl);
+    setFilterStreams(streamFromUrl);
     if (streamFromUrl) setIsActive(false);
   }, [streamFromUrl]);
   const [trackerSearchQuery, setTrackerSearchQuery] = useState('');
-  const setFilterTrackers = (newTracker) => {
-    _setFilterTrackers(newTracker);
+  const selectTrackerFilter = newTracker => {
+    setFilterTrackers(newTracker);
     setTrackerSearchQuery("");
     setTrackerFilterOpen(false);
     updateUrl('tracker', newTracker);
-  }
-  const setFilterStreams = (newStreams) => {
-    _setFilterStreams(newStreams);
+  };
+  const selectStreamFilter = newStreams => {
+    setFilterStreams(newStreams);
     setStreamFilterOpen(false);
     updateUrl('stream', newStreams);
-  }
-
+  };
   function updateUrl(key, value) {
     setSearchParams(previous => {
       const next = new URLSearchParams(previous);
-      if (value) next.set(key, value); else next.delete(key);
+      if (value) next.set(key, value);else next.delete(key);
       return next;
-    }, { replace: true });
+    }, {
+      replace: true
+    });
     setDisplayPage(0);
   }
-
   function toggleActive() {
     setIsActive(!isActive);
     updateUrl('inactive', isActive ? '1' : '');
   }
 
   // Определение активного потока
-  const isStreamActive = (stream) => {
+  const isStreamActive = stream => {
     const todayDate = new Date().toISOString().split('T')[0];
     return stream.startDate <= todayDate && stream.endDate >= todayDate;
   };
 
   // Сортировка потоков в фильтре
-  const getSortedStreams = (streamsToSort) => {
+  const getSortedStreams = streamsToSort => {
     const activeStreams = streamsToSort.filter(isStreamActive);
-    const inactiveStreams = streamsToSort.filter(s => !isStreamActive(s));
-
+    const inactiveStreams = streamsToSort.filter(s => {
+      return !isStreamActive(s);
+    });
     activeStreams.sort((a, b) => {
       if (a.endDate !== b.endDate) {
         return new Date(b.endDate) - new Date(a.endDate);
       }
       return a.name.localeCompare(b.name);
     });
-
     inactiveStreams.sort((a, b) => {
       if (a.endDate !== b.endDate) {
         return new Date(b.endDate) - new Date(a.endDate);
       }
       return a.name.localeCompare(b.name);
     });
-
     return [...activeStreams, ...inactiveStreams];
   };
 
   // Сортировка отчётов в таблице
-  const getSortedReports = (reportsToSort) => {
+  const getSortedReports = reportsToSort => {
     const todayDate = new Date().toISOString().split('T')[0];
     let sorted = [...reportsToSort];
-
     sorted.sort((a, b) => {
       const aActive = a.startDate <= todayDate && a.endDate >= todayDate;
       const bActive = b.startDate <= todayDate && b.endDate >= todayDate;
-
       if (aActive && !bActive) return -1;
       if (!aActive && bActive) return 1;
-
       if (aActive && bActive) {
         if (a.endDate !== b.endDate) {
           return new Date(b.endDate) - new Date(a.endDate);
@@ -126,50 +124,29 @@ export default function ReportPage({ defaultIsActive = true, embedded = false, f
           return new Date(b.endDate) - new Date(a.endDate);
         }
       }
-
-        if (a.streamName !== b.streamName) {
-          return a.streamName.localeCompare(b.streamName);
-        }
-
-        return a.teamCardName.localeCompare(b.teamCardName);
-      });
-
-      if (sortColumn) {
-        sorted.sort((a, b) => {
-          let aVal, bVal;
-
-          if (sortColumn === 'averageTeamGrade') {
-            aVal = a.averageTeamGrade === null ? -1 : parseFloat(a.averageTeamGrade);
-            bVal = b.averageTeamGrade === null ? -1 : parseFloat(b.averageTeamGrade);
-          } else if (sortColumn === 'averageUserGrade') {
-            aVal = a.averageUserGrade === null ? -1 : parseFloat(a.averageUserGrade);
-            bVal = b.averageUserGrade === null ? -1 : parseFloat(b.averageUserGrade);
-          } else if (sortColumn === 'readinessLevel') {
-            aVal = a.readinessLevel ? parseInt(a.readinessLevel) : -1;
-            bVal = b.readinessLevel ? parseInt(b.readinessLevel) : -1;
-          } else if (sortColumn === 'teamCardName') {
-            aVal = a.teamCardName || '';
-            bVal = b.teamCardName || '';
-            if (sortDirection === 'desc') {
-              return bVal.localeCompare(aVal);
-            } else {
-              return aVal.localeCompare(bVal);
-            }
-          }
-
-          if (sortDirection === 'desc') {
-            return bVal - aVal;
-          } else {
-            return aVal - bVal;
-          }
-        });
+      if (a.streamName !== b.streamName) {
+        return a.streamName.localeCompare(b.streamName);
       }
-
-      return passiveTeamsLast(sorted);
-    };
+      return a.teamCardName.localeCompare(b.teamCardName);
+    });
+    if (sortColumn) {
+      const sortValue = row => {
+        if (sortColumn === 'teamCardName') return row.teamCardName || '';
+        if (sortColumn === 'readinessLevel') return row.readinessLevel ? Number.parseInt(row.readinessLevel, 10) : -1;
+        return row[sortColumn] === null ? -1 : Number.parseFloat(row[sortColumn]);
+      };
+      sorted.sort((a, b) => {
+        const aVal = sortValue(a);
+        const bVal = sortValue(b);
+        const comparison = sortColumn === 'teamCardName' ? aVal.localeCompare(bVal) : aVal - bVal;
+        return sortDirection === 'desc' ? -comparison : comparison;
+      });
+    }
+    return passiveTeamsLast(sorted);
+  };
 
   // Обработчик сортировки колонок
-  const handleColumnSort = (column) => {
+  const handleColumnSort = column => {
     if (sortColumn === column) {
       if (sortDirection === 'asc') {
         setSortColumn(null);
@@ -182,45 +159,49 @@ export default function ReportPage({ defaultIsActive = true, embedded = false, f
       setSortDirection('desc');
     }
   };
-
-  const getSortIcon = field => <SortIcon direction={sortColumn === field ? sortDirection : null} />;
-
+  const getSortIcon = field => {
+    return <SortIcon direction={sortColumn === field ? sortDirection : null} />;
+  };
   const buildFilters = useCallback(() => {
     const filters = [];
-    if (query.trim() && !trackerView) filters.push({ fieldName: 'name', type: 'LIKE', value: query.trim() });
+    if (query.trim() && !trackerView) filters.push({
+      fieldName: 'name',
+      type: 'LIKE',
+      value: query.trim()
+    });
     if (filterTrackers) filters.push({
       fieldName: "username",
       type: "EQ",
-      value: filterTrackers,
+      value: filterTrackers
     });
     if (filterStreams) filters.push({
       fieldName: "streams.name",
       type: "EQ",
-      value: filterStreams,
+      value: filterStreams
     });
     if (isActive) {
       const todayDate = new Date().toISOString().split('T')[0];
       filters.push({
         fieldName: "streams.startDate",
         type: "LTE",
-        value: todayDate,
+        value: todayDate
       }, {
         fieldName: "streams.endDate",
         type: "GTE",
-        value: todayDate,
+        value: todayDate
       });
     }
     return filters;
   }, [filterTrackers, filterStreams, isActive, query, trackerView]);
-
   const handleExportExcel = async () => {
     if (exporting) return;
     setExporting(true);
     setExportError('');
     try {
-      const response = await fetchReportExcel({ filters: buildFilters() });
+      const response = await fetchReportExcel({
+        filters: buildFilters()
+      });
       if (!response.ok) throw new Error(`Ошибка HTTP: ${response.status}`);
-
       const disposition = response.headers.get("Content-Disposition");
       let filename = "отчёт-по-командам.xlsx";
       if (disposition) {
@@ -229,7 +210,6 @@ export default function ReportPage({ defaultIsActive = true, embedded = false, f
           filename = decodeURIComponent(match[1]);
         }
       }
-
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -238,7 +218,9 @@ export default function ReportPage({ defaultIsActive = true, embedded = false, f
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 75);
+      setTimeout(() => {
+        return URL.revokeObjectURL(url);
+      }, 75);
     } catch (error) {
       console.error("Ошибка выгрузки отчёта", error);
       setExportError('Не удалось выгрузить отчёт. Попробуйте ещё раз.');
@@ -246,13 +228,18 @@ export default function ReportPage({ defaultIsActive = true, embedded = false, f
       setExporting(false);
     }
   };
-
   const loadReports = useCallback(async () => {
     const request = ++requestRef.current;
     setLoading(true);
     setReportError('');
     try {
-      const content = await readAllPages(nextPage => fetchReports({ page: nextPage, size, filters: buildFilters() }));
+      const content = await readAllPages(nextPage => {
+        return fetchReports({
+          page: nextPage,
+          size,
+          filters: buildFilters()
+        });
+      });
       if (request === requestRef.current) {
         setReports(content);
         setDisplayPage(0);
@@ -267,171 +254,252 @@ export default function ReportPage({ defaultIsActive = true, embedded = false, f
       if (request === requestRef.current) setLoading(false);
     }
   }, [size, buildFilters]);
-
   const loadStreams = useCallback(async () => {
     try {
-      const content = await readAllPages(nextPage => fetchStreams({ page: nextPage, size }));
+      const content = await readAllPages(nextPage => {
+        return fetchStreams({
+          page: nextPage,
+          size
+        });
+      });
       setStreams(content);
     } catch (error) {
       console.error("Ошибка загрузки отчётов", error);
     }
   }, [size]);
-
   const loadTrackers = useCallback(async () => {
     try {
-      const content = await readAllPages(nextPage => fetchTrackers({ page: nextPage, size }));
+      const content = await readAllPages(nextPage => {
+        return fetchTrackers({
+          page: nextPage,
+          size
+        });
+      });
       setTrackers(content);
     } catch (error) {
       console.error("Ошибка загрузки отчётов", error);
     }
   }, [size]);
-
   useEffect(() => {
     loadReports();
   }, [loadReports]);
-
-  useEffect(() => { loadStreams(); loadTrackers(); }, [loadStreams, loadTrackers]);
-
+  useEffect(() => {
+    loadStreams();
+    loadTrackers();
+  }, [loadStreams, loadTrackers]);
   const user = useGetUserInfo();
   useEffect(() => {
     setUserRole(getPrimaryRole(user?.roles));
   }, [user]);
-
-  const reportUsernames = reports.map((report) => report.username);
+  const reportUsernames = reports.map(report => {
+    return report.username;
+  });
   const sortedReports = getSortedReports(reports);
   const visibleReports = sortedReports.slice(displayPage * 16, (displayPage + 1) * 16);
-  const gradedReports = reports.filter(item => item.averageTeamGrade != null && Number.isFinite(Number(item.averageTeamGrade)));
-  const average = gradedReports.length ? (gradedReports.reduce((sum, item) => sum + Number(item.averageTeamGrade), 0) / gradedReports.length).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : '—';
-  const selectedStream = streams.find(stream => stream.name === filterStreams);
-  return (
-    <div className={`Report${embedded ? ' tm-report-embedded' : ''}`}>
-      {!embedded && <Header userRole={userRole}></Header>}
-
-      {/* Контент */}
-      <main className="Report-main">
-        <div className="report-page-heading"><div>{embedded ? <h2>Отчёт по командам</h2> : <h1>Отчёты</h1>}<p>Встречи и оценки команд</p></div>
-          {!trackerView && <button className="report-btn" onClick={handleExportExcel} disabled={exporting}>{exporting ? 'Выгружаем…' : 'Выгрузить отчет'}</button>}
-        </div>
-        <div className="report-view-tabs" aria-label="Разделы отчётности">
-          <button type="button" className={!meetingChooser && !trackerView ? 'is-active' : ''} onClick={() => { setMeetingChooser(false); setTrackerView(false); setQuery(''); setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('view'); next.delete('q'); return next; }, { replace: true }); }}>По командам</button>
-          <button type="button" className={trackerView ? 'is-active' : ''} onClick={() => { setMeetingChooser(false); setTrackerView(true); setQuery(''); setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('view', 'trackers'); next.delete('q'); return next; }, { replace: true }); }}>По трекерам</button>
-          <button type="button" className={meetingChooser ? 'is-active' : ''} onClick={() => { setTrackerView(false); setMeetingChooser(true); }}>По встречам</button>
-        </div>
-        {!embedded && (userRole === 'ADMIN' || userRole === 'SUPER_ADMIN') && <WeeklyTeamReports />}
-        {exportError && <div className="report-feedback" role="alert">{exportError}<button type="button" onClick={handleExportExcel}>Повторить</button></div>}
-        {meetingChooser ? <section className="report-stream-picker"><h2>Встречи потока</h2>
-          <label>Выберите поток<SelectBox value={filterStreams || ''} onChange={event => setFilterStreams(event.target.value || null)}><option value="">Выберите поток</option>
-            {getSortedStreams(streams).map(stream => <option key={stream.id || stream.name} value={stream.name}>{stream.name}</option>)}
-          </SelectBox></label>
-          {selectedStream?.id && <button type="button" className="report-btn" onClick={() => navigate(`/report/${selectedStream.id}`, { state: teamNavigation })}>Открыть отчёт по встречам</button>}
-        </section> : <>
-        <div className="report-header">
-          <label className="report-team-search"><span className="report-sr-only">{trackerView ? 'Поиск по трекеру' : 'Поиск по команде'}</span><input type="search" value={query} placeholder={trackerView ? 'Поиск по трекеру' : 'Поиск по команде'}
-            onChange={event => { setQuery(event.target.value); updateUrl('q', event.target.value); }} /></label>
-
-          {/* фильтры */}
-          <div className="report-filters">
-            <button
-              data-testid="button-isactive"
-              className="report-page_btn-isactive"
-              onClick={toggleActive}
-            >
-              <input
-                id="isActive"
-                type="checkbox"
-                checked={!isActive}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleActive();
-                }}
-              />
-              <label>Показывать неактивные</label>
-            </button>
-           <div className="report-dropdown1">
-  <button
-    data-testid="trackers-btn"
-    className={`report-dropdown-btn ${trackerFilterOpen ? 'open' : ''}`} aria-expanded={trackerFilterOpen}
-    onClick={() => setTrackerFilterOpen(!trackerFilterOpen)}
-  >
-    Трекеры
-    <span className="report-dropdown-icon1">
-  <ChevronIcon expanded={trackerFilterOpen} className="report-dropdown-icon-img" />
-</span>
-
-  </button>
-  {trackerFilterOpen && (
-    <div data-testid="trackers-dropdown-menu" className="report-dropdown-menu">
-      <input
-        type="text"
-        placeholder="Поиск по имени или логину..."
-        className="report-dropdown-item report-search-input"
-        value={trackerSearchQuery}
-        onChange={(e) => setTrackerSearchQuery(e.target.value)}
-      />
-      <button
-        key={0}
-        className="report-dropdown-item"
-        onClick={() => setFilterTrackers(null)}
-      >—</button>
-      {trackers.filter((tracker) => {
+  const gradedReports = reports.filter(item => {
+    return item.averageTeamGrade != null && Number.isFinite(Number(item.averageTeamGrade));
+  });
+  const average = gradedReports.length ? (gradedReports.reduce((sum, item) => {
+    return sum + Number(item.averageTeamGrade);
+  }, 0) / gradedReports.length).toLocaleString('ru-RU', {
+    maximumFractionDigits: 2
+  }) : '—';
+  const selectedStream = streams.find(stream => {
+    return stream.name === filterStreams;
+  });
+  function _renderContent() {
+    return !embedded && <Header userRole={userRole}></Header>;
+  }
+  function _renderContent2() {
+    return embedded ? <h2>Отчёт по командам</h2> : <h1>Отчёты</h1>;
+  }
+  function _renderContent3() {
+    return exporting ? 'Выгружаем…' : 'Выгрузить отчет';
+  }
+  function _renderContent4() {
+    return !trackerView && <button className="report-btn" onClick={handleExportExcel} disabled={exporting}>{_renderContent3()}</button>;
+  }
+  function _renderContent5() {
+    return !embedded && (userRole === 'ADMIN' || userRole === 'SUPER_ADMIN') && <WeeklyTeamReports />;
+  }
+  function _renderContent6() {
+    return exportError && <div className="report-feedback" role="alert">{exportError}<button type="button" onClick={handleExportExcel}>Повторить</button></div>;
+  }
+  function _renderContent7() {
+    return selectedStream?.id && <button type="button" className="report-btn" onClick={() => {
+      return navigate(`/report/${selectedStream.id}`, {
+        state: teamNavigation
+      });
+    }}>Открыть отчёт по встречам</button>;
+  }
+  function _renderContent8() {
+    return trackerView ? 'Поиск по трекеру' : 'Поиск по команде';
+  }
+  function _renderContent9() {
+    return trackerFilterOpen && <div data-testid="trackers-dropdown-menu" className="report-dropdown-menu">
+      <input type="text" placeholder="Поиск по имени или логину..." className="report-dropdown-item report-search-input" value={trackerSearchQuery} onChange={e => {
+        return setTrackerSearchQuery(e.target.value);
+      }} />
+      <button key={0} className="report-dropdown-item" onClick={() => {
+        return selectTrackerFilter(null);
+      }}>—</button>
+      {trackers.filter(tracker => {
         const query = trackerSearchQuery.toLowerCase();
-        return reportUsernames.includes(tracker.username) && (
-          tracker.fullName.toLowerCase().includes(query) ||
-          tracker.username.toLowerCase().includes(query)
-        );
-      }).map((t, i) => (
-        <button
-          key={i}
-          className="report-dropdown-item"
-          onClick={() => setFilterTrackers(t.username)}
-        >{`${t.fullName} (${t.username})`}</button>
-      ))}
-    </div>
-  )}
-</div>
-
-<div className="report-dropdown2">
-  <button
-    className={`report-dropdown-btn ${streamFilterOpen ? 'open' : ''}`} aria-expanded={streamFilterOpen}
-    onClick={() => setStreamFilterOpen(!streamFilterOpen)}
-  >
-    Потоки
-    <span className="report-dropdown-icon2">
-  <ChevronIcon expanded={streamFilterOpen} className="report-dropdown-icon-img" />
-</span>
-
-  </button>
-  {streamFilterOpen && (
-    <div data-testid="streams-dropdown-menu" className="report-dropdown-menu">
-      <button
-        key={0}
-        className="report-dropdown-item"
-        onClick={() => setFilterStreams(null)}
-      >—</button>
-      {getSortedStreams(streams).map((t, i) => (
-        <button
-          key={i}
-          className={`report-dropdown-item ${isStreamActive(t) ? 'active-stream' : ''}`}
-          onClick={() => setFilterStreams(t.name)}
-        >
-          {isStreamActive(t) && <span className="active-stream-dot"></span>}
+        return reportUsernames.includes(tracker.username) && (tracker.fullName.toLowerCase().includes(query) || tracker.username.toLowerCase().includes(query));
+      }).map((t, i) => {
+        return <button key={i} className="report-dropdown-item" onClick={() => {
+          return selectTrackerFilter(t.username);
+        }}>{`${t.fullName} (${t.username})`}</button>;
+      })}
+    </div>;
+  }
+  function _renderContent1() {
+    return streamFilterOpen && <div data-testid="streams-dropdown-menu" className="report-dropdown-menu">
+      <button key={0} className="report-dropdown-item" onClick={() => {
+        return selectStreamFilter(null);
+      }}>—</button>
+      {getSortedStreams(streams).map((t, i) => {
+        function _renderContent0() {
+          return isStreamActive(t) && <span className="active-stream-dot"></span>;
+        }
+        return <button key={i} className={`report-dropdown-item ${isStreamActive(t) ? 'active-stream' : ''}`} onClick={() => {
+          return selectStreamFilter(t.name);
+        }}>
+          {_renderContent0()}
           {t.name}
-        </button>
-      ))}
-    </div>
-  )}
-</div>
-
-          </div>
-        </div>
-
-        {trackerView ? <TrackerSummaryReport reports={reports} trackers={trackers} query={query} loading={loading} error={reportError} onRetry={loadReports} /> : <>
-        {!loading && !reportError && <div className="report-stat-grid" aria-label="Показатели отчёта">
+        </button>;
+      })}
+    </div>;
+  }
+  function _renderContent10() {
+    return !loading && !reportError && <div className="report-stat-grid" aria-label="Показатели отчёта">
           <article><span>Команд в выборке</span><strong>{reports.length}</strong></article>
           <article><span>Средняя оценка команд</span><strong>{average}</strong></article>
-          <article><span>Встречи факт / план</span><strong>{reports.reduce((sum, item) => sum + (Number(item.meetingsCountFact) || 0), 0)} / {reports.reduce((sum, item) => sum + (Number(item.meetingsCountPlan) || 0), 0)}</strong></article>
-          <article><span>Оценка ниже 0,5</span><strong>{gradedReports.filter(item => Number(item.averageTeamGrade) < 0.5).length}</strong></article>
-        </div>}
+          <article><span>Встречи факт / план</span><strong>{reports.reduce((sum, item) => {
+            return sum + (Number(item.meetingsCountFact) || 0);
+          }, 0)} / {reports.reduce((sum, item) => {
+            return sum + (Number(item.meetingsCountPlan) || 0);
+          }, 0)}</strong></article>
+          <article><span>Оценка ниже 0,5</span><strong>{gradedReports.filter(item => {
+            return Number(item.averageTeamGrade) < 0.5;
+          }).length}</strong></article>
+        </div>;
+  }
+  function _renderContent11() {
+    return loading && <tr>
+      <td colSpan="10">Загрузка...</td>
+    </tr>;
+  }
+  function _renderContent12() {
+    return !loading && reportError && <tr><td colSpan="10"><div className="report-table-state" role="alert"><p>{reportError}</p><button type="button" className="report-btn" onClick={loadReports}>Повторить</button></div></td></tr>;
+  }
+  function _renderContent13() {
+    return !loading && !reportError && reports.length === 0 && <tr>
+      <td colSpan="10">Нет данных</td>
+    </tr>;
+  }
+  function _renderContent17() {
+    return !loading && visibleReports.map((item, index) => {
+      const todayDate = new Date().toISOString().split('T')[0];
+      const itemIsActive = item.startDate <= todayDate && item.endDate >= todayDate;
+      function _renderContent14() {
+        return item.passive ? ' (отчислена)' : '';
+      }
+      function _renderContent15() {
+        return item.averageTeamGrade ?? "—";
+      }
+      function _renderContent16() {
+        return item.averageUserGrade ?? "—";
+      }
+      return <tr key={index} className={!isActive && itemIsActive ? 'active-row' : ''}>
+          <td data-label="№">{index + 1 + displayPage * 16}</td>
+
+          <td data-label="Поток" style={{
+          cursor: 'pointer',
+          color: '#843AEB',
+          textDecoration: 'underline'
+        }} onClick={() => {
+          return navigate(`/report/${item.streamId}`, {
+            state: teamNavigation
+          });
+        }}>
+            {item.streamName}
+          </td>
+
+          <td data-label="Сроки потока">
+            {item.startDate} – {item.endDate}
+          </td>
+
+          <td data-label="Команда" style={{
+          cursor: 'pointer',
+          color: '#843AEB',
+          textDecoration: 'underline'
+        }} onClick={() => {
+          return navigate(`/teamcard/${item.teamId}`, {
+            state: teamNavigation
+          });
+        }}>
+            {item.teamCardName}{_renderContent14()}
+          </td>
+
+          <td data-label="Трекер">{`${trackers?.find(tracker => {
+            return tracker.username === item.username;
+          })?.fullName || item.username || '—'} (${item.username || '—'})`}</td>
+
+          <td data-label="Оценка команды">{_renderContent15()}</td>
+
+          <td data-label="Оценка трекера">{_renderContent16()}</td>
+
+          <td data-label="Встречи факт / план">
+            {item.meetingsCountFact}/{item.meetingsCountPlan}
+          </td>
+
+          <td data-label="Рынки НТИ">{(item.ntiMarkets || []).join(", ")}</td>
+
+          <td data-label="TRL">{item.readinessLevel}</td>
+        </tr>;
+    });
+  }
+  function _renderContent18() {
+    return !loading && !reportError && reports.length > 0 && <div className="report-pagination"><span>Показаны {displayPage * 16 + 1}–{Math.min((displayPage + 1) * 16, reports.length)} из {reports.length}</span>
+            <div><button type="button" disabled={displayPage === 0} onClick={() => {
+          return setDisplayPage(value => {
+            return value - 1;
+          });
+        }}>Назад</button><span>{displayPage + 1}</span>
+              <button type="button" disabled={(displayPage + 1) * 16 >= reports.length} onClick={() => {
+          return setDisplayPage(value => {
+            return value + 1;
+          });
+        }}>Далее</button></div></div>;
+  }
+  function _renderContent19() {
+    function _getVariant() {
+      return sortDirection === 'asc' ? 'ascending' : 'descending';
+    }
+    function _getVariant2() {
+      return sortColumn === 'teamCardName' ? _getVariant() : 'none';
+    }
+    function _getVariant3() {
+      return sortDirection === 'asc' ? 'ascending' : 'descending';
+    }
+    function _getVariant4() {
+      return sortColumn === 'averageTeamGrade' ? _getVariant3() : 'none';
+    }
+    function _getVariant5() {
+      return sortDirection === 'asc' ? 'ascending' : 'descending';
+    }
+    function _getVariant6() {
+      return sortColumn === 'averageUserGrade' ? _getVariant5() : 'none';
+    }
+    function _getVariant7() {
+      return sortDirection === 'asc' ? 'ascending' : 'descending';
+    }
+    function _getVariant8() {
+      return sortColumn === 'readinessLevel' ? _getVariant7() : 'none';
+    }
+    return trackerView ? <TrackerSummaryReport reports={reports} trackers={trackers} query={query} loading={loading} error={reportError} onRetry={loadReports} /> : <>
+        {_renderContent10()}
 
         {/* таблица */}
         <div className="report-table-container">
@@ -442,95 +510,160 @@ export default function ReportPage({ defaultIsActive = true, embedded = false, f
                 <th>№</th>
                 <th>Название потока</th>
                 <th>Сроки потока</th>
-                <th aria-sort={sortColumn === 'teamCardName' ? sortDirection === 'asc' ? 'ascending' : 'descending' : 'none'} className="sortable">
-                  <button type="button" className="mrep-sort-button" onClick={() => handleColumnSort('teamCardName')}><span>Название команды</span>{getSortIcon('teamCardName')}</button>
+                <th aria-sort={_getVariant2()} className="sortable">
+                  <button type="button" className="mrep-sort-button" onClick={() => {
+                  return handleColumnSort('teamCardName');
+                }}><span>Название команды</span>{getSortIcon('teamCardName')}</button>
                 </th>
                 <th>Имя трекера</th>
-                <th aria-sort={sortColumn === 'averageTeamGrade' ? sortDirection === 'asc' ? 'ascending' : 'descending' : 'none'} className="sortable">
-                  <button type="button" className="mrep-sort-button" onClick={() => handleColumnSort('averageTeamGrade')}><span>Средняя оценка команды</span>{getSortIcon('averageTeamGrade')}</button>
+                <th aria-sort={_getVariant4()} className="sortable">
+                  <button type="button" className="mrep-sort-button" onClick={() => {
+                  return handleColumnSort('averageTeamGrade');
+                }}><span>Средняя оценка команды</span>{getSortIcon('averageTeamGrade')}</button>
                 </th>
-                <th aria-sort={sortColumn === 'averageUserGrade' ? sortDirection === 'asc' ? 'ascending' : 'descending' : 'none'} className="sortable">
-                  <button type="button" className="mrep-sort-button" onClick={() => handleColumnSort('averageUserGrade')}><span>Средняя оценка трекера</span>{getSortIcon('averageUserGrade')}</button>
+                <th aria-sort={_getVariant6()} className="sortable">
+                  <button type="button" className="mrep-sort-button" onClick={() => {
+                  return handleColumnSort('averageUserGrade');
+                }}><span>Средняя оценка трекера</span>{getSortIcon('averageUserGrade')}</button>
                 </th>
                 <th>Трекшн-митинги (факт/план)</th>
                 <th>Рынки НТИ</th>
-                <th aria-sort={sortColumn === 'readinessLevel' ? sortDirection === 'asc' ? 'ascending' : 'descending' : 'none'} className="sortable">
-                  <button type="button" className="mrep-sort-button" onClick={() => handleColumnSort('readinessLevel')}><span>Уровень TRL</span>{getSortIcon('readinessLevel')}</button>
+                <th aria-sort={_getVariant8()} className="sortable">
+                  <button type="button" className="mrep-sort-button" onClick={() => {
+                  return handleColumnSort('readinessLevel');
+                }}><span>Уровень TRL</span>{getSortIcon('readinessLevel')}</button>
                 </th>
               </tr>
             </thead>
             <tbody>
-  {loading && (
-    <tr>
-      <td colSpan="10">Загрузка...</td>
-    </tr>
-  )}
+  {_renderContent11()}
 
-  {!loading && reportError && <tr><td colSpan="10"><div className="report-table-state" role="alert"><p>{reportError}</p><button type="button" className="report-btn" onClick={loadReports}>Повторить</button></div></td></tr>}
-  {!loading && !reportError && reports.length === 0 && (
-    <tr>
-      <td colSpan="10">Нет данных</td>
-    </tr>
-  )}
+  {_renderContent12()}
+  {_renderContent13()}
 
-  {!loading &&
-    visibleReports.map((item, index) => {
-      const todayDate = new Date().toISOString().split('T')[0];
-      const itemIsActive = item.startDate <= todayDate && item.endDate >= todayDate;
-      return (
-        <tr key={index} className={!isActive && itemIsActive ? 'active-row' : ''}>
-          <td data-label="№">{index + 1 + displayPage * 16}</td>
-
-          <td data-label="Поток"
-            style={{ cursor: 'pointer', color: '#843AEB', textDecoration: 'underline' }}
-            onClick={() => navigate(`/report/${item.streamId}`, { state: teamNavigation })}
-          >
-            {item.streamName}
-          </td>
-
-          <td data-label="Сроки потока">
-            {item.startDate} – {item.endDate}
-          </td>
-
-          <td data-label="Команда"
-            style={{ cursor: 'pointer', color: '#843AEB', textDecoration: 'underline' }}
-            onClick={() => navigate(`/teamcard/${item.teamId}`, { state: teamNavigation })}
-          >
-            {item.teamCardName}{item.passive ? ' (отчислена)' : ''}
-          </td>
-
-          <td data-label="Трекер">{`${trackers?.find((tracker) => tracker.username === item.username)?.fullName || item.username || '—'} (${item.username || '—'})`}</td>
-
-          <td data-label="Оценка команды">{item.averageTeamGrade ?? "—"}</td>
-
-          <td data-label="Оценка трекера">{item.averageUserGrade ?? "—"}</td>
-
-          <td data-label="Встречи факт / план">
-            {item.meetingsCountFact}/{item.meetingsCountPlan}
-          </td>
-
-          <td data-label="Рынки НТИ">{(item.ntiMarkets || []).join(", ")}</td>
-
-          <td data-label="TRL">{item.readinessLevel}</td>
-        </tr>
-      );
-    })}
-</tbody>
+  {_renderContent17()}
+          </tbody>
 
           </table>
-          {!loading && !reportError && reports.length > 0 && <div className="report-pagination"><span>Показаны {displayPage * 16 + 1}–{Math.min((displayPage + 1) * 16, reports.length)} из {reports.length}</span>
-            <div><button type="button" disabled={displayPage === 0} onClick={() => setDisplayPage(value => value - 1)}>Назад</button><span>{displayPage + 1}</span>
-              <button type="button" disabled={(displayPage + 1) * 16 >= reports.length} onClick={() => setDisplayPage(value => value + 1)}>Далее</button></div></div>}
+          {_renderContent18()}
         </div>
-        </>}
-        </>}
-      </main>
-    </div>
-  );
-}
+        </>;
+  }
+  function _renderContent20() {
+    function _getVariant9() {
+      return trackerView ? 'Поиск по трекеру' : 'Поиск по команде';
+    }
+    function _getVariant0() {
+      return trackerFilterOpen ? 'open' : '';
+    }
+    function _getVariant1() {
+      return streamFilterOpen ? 'open' : '';
+    }
+    return meetingChooser ? <section className="report-stream-picker"><h2>Встречи потока</h2>
+          <label>Выберите поток<SelectBox value={filterStreams || ''} onChange={event => {
+          return selectStreamFilter(event.target.value || null);
+        }}><option value="">Выберите поток</option>
+            {getSortedStreams(streams).map(stream => {
+            return <option key={stream.id || stream.name} value={stream.name}>{stream.name}</option>;
+          })}
+          </SelectBox></label>
+          {_renderContent7()}
+        </section> : <>
+        <div className="report-header">
+          <label className="report-team-search"><span className="report-sr-only">{_renderContent8()}</span><input type="search" value={query} placeholder={_getVariant9()} onChange={event => {
+            setQuery(event.target.value);
+            updateUrl('q', event.target.value);
+          }} /></label>
 
+          {/* фильтры */}
+          <div className="report-filters">
+            <button data-testid="button-isactive" className="report-page_btn-isactive" onClick={toggleActive}>
+              <input id="isActive" type="checkbox" checked={!isActive} onClick={e => {
+              e.stopPropagation();
+              toggleActive();
+            }} />
+              <label>Показывать неактивные</label>
+            </button>
+           <div className="report-dropdown1">
+  <button data-testid="trackers-btn" className={`report-dropdown-btn ${_getVariant0()}`} aria-expanded={trackerFilterOpen} onClick={() => {
+              return setTrackerFilterOpen(!trackerFilterOpen);
+            }}>
+    Трекеры
+    <span className="report-dropdown-icon1">
+  <ChevronIcon expanded={trackerFilterOpen} className="report-dropdown-icon-img" />
+              </span>
+
+  </button>
+  {_renderContent9()}
+          </div>
+
+          <div className="report-dropdown2">
+  <button className={`report-dropdown-btn ${_getVariant1()}`} aria-expanded={streamFilterOpen} onClick={() => {
+              return setStreamFilterOpen(!streamFilterOpen);
+            }}>
+    Потоки
+    <span className="report-dropdown-icon2">
+  <ChevronIcon expanded={streamFilterOpen} className="report-dropdown-icon-img" />
+              </span>
+
+  </button>
+  {_renderContent1()}
+          </div>
+
+          </div>
+        </div>
+
+        {_renderContent19()}
+        </>;
+  }
+  return <div className={`Report${embedded ? ' tm-report-embedded' : ''}`}>
+      {_renderContent()}
+
+      {/* Контент */}
+      <main className="Report-main">
+        <div className="report-page-heading"><div>{_renderContent2()}<p>Встречи и оценки команд</p></div>
+          {_renderContent4()}
+        </div>
+        <div className="report-view-tabs" aria-label="Разделы отчётности">
+          <button type="button" className={!meetingChooser && !trackerView ? 'is-active' : ''} onClick={() => {
+          setMeetingChooser(false);
+          setTrackerView(false);
+          setQuery('');
+          setSearchParams(previous => {
+            const next = new URLSearchParams(previous);
+            next.delete('view');
+            next.delete('q');
+            return next;
+          }, {
+            replace: true
+          });
+        }}>По командам</button>
+          <button type="button" className={trackerView ? 'is-active' : ''} onClick={() => {
+          setMeetingChooser(false);
+          setTrackerView(true);
+          setQuery('');
+          setSearchParams(previous => {
+            const next = new URLSearchParams(previous);
+            next.set('view', 'trackers');
+            next.delete('q');
+            return next;
+          }, {
+            replace: true
+          });
+        }}>По трекерам</button>
+          <button type="button" className={meetingChooser ? 'is-active' : ''} onClick={() => {
+          setTrackerView(false);
+          setMeetingChooser(true);
+        }}>По встречам</button>
+        </div>
+        {_renderContent5()}
+        {_renderContent6()}
+        {_renderContent20()}
+      </main>
+    </div>;
+}
 ReportPage.propTypes = {
   defaultIsActive: PropTypes.bool,
   embedded: PropTypes.bool,
-  fixedStreamName: PropTypes.string,
+  fixedStreamName: PropTypes.string
 };

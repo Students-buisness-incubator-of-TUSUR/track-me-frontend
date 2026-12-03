@@ -104,11 +104,11 @@ export default function WeeklyTeamReports() {
             disabled={Boolean(loadingReport)} onClick={() => setMenuOpen(open => !open)}>
             {loadingReport ? 'Скачиваем…' : 'Скачать сводку'}<ChevronIcon expanded={menuOpen} />
           </button>
-          {menuOpen && <div className="weekly-team-reports__menu" role="group" aria-label="Тип сводки">
+          {menuOpen && <fieldset className="weekly-team-reports__menu" aria-label="Тип сводки">
             {reports.map(({ type, label }) => <button key={type} type="button" onClick={() => { void downloadReport(type); }}>
               <span>{label}</span><span className="weekly-team-reports__format" aria-hidden="true">CSV</span>
             </button>)}
-          </div>}
+          </fieldset>}
         </div>
       </div>
       {loadingReport && <output className="weekly-team-reports__notice">Формируем отчёт…</output>}

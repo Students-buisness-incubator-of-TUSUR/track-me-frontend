@@ -916,9 +916,7 @@ describe("Save (handleSave)", () => {
         },
       },
     });
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1, name: 'Карточка команды' })).toBeInTheDocument()
-    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Карточка команды' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /редактировать/i }));
     fireEvent.click(screen.getByRole("button", { name: /сохранить/i }));
     await act(async () => { });

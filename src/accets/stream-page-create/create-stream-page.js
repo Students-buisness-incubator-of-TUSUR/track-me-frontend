@@ -13,6 +13,7 @@ export default function CreateStream({ openStreamDetails = false, streamId = nul
   const params = useParams();
   const id = streamId || params?.id || null;
   const isEditMode = id !== null;
+  const submitLabel = isEditMode ? 'Обновить' : 'Создать';
   const navigate = useNavigate();
 
   const meetingOptions = [5, 10, 15, 20];
@@ -66,8 +67,8 @@ export default function CreateStream({ openStreamDetails = false, streamId = nul
 
         const data = await response.json();
         setAllTeamCards(data.content || []);
-      } catch (error) {
-        console.error("Ошибка при загрузке команд:", error);
+      } catch (error_) {
+        console.error("Ошибка при загрузке команд:", error_);
       }
     };
 
@@ -309,7 +310,7 @@ export default function CreateStream({ openStreamDetails = false, streamId = nul
                 className="create-stream_input-button"
                 onClick={() => handleSubmit(isEditMode)}
               >
-                {saving ? 'Сохраняем…' : isEditMode ? "Обновить" : "Создать"}
+                {saving ? 'Сохраняем…' : submitLabel}
               </button>
               <button type="button" className="tm-button tm-button-secondary" onClick={() => navigate(returnTarget(teamNavigation.returnState, '/streams'), { state: teamNavigation.returnState?.returnState })}>Отмена</button>
               {isEditMode && !embedded && <button

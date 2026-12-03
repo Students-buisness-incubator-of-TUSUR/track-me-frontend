@@ -38,7 +38,7 @@ export function groupTrackerTeams(teams, { query = '', status = '', stream = '',
     const primary = team._primaryStream;
     const key = team._streamKey || 'unassigned';
     const finished = primary && (primary.active === false || getStreamStatus(primary.startDate, primary.endDate, now).key === 'completed');
-    if ((!passive && team.passive) || (!completed && finished)) continue;
+    if (teamHidden(team, finished, completed, passive)) continue;
     if (query && !team.name?.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))) continue;
     if (status && !status.split(',').includes(team.status)) continue;
     if (stream && key !== stream) continue;
@@ -46,6 +46,22 @@ export function groupTrackerTeams(teams, { query = '', status = '', stream = '',
     groups.get(key).teams.push(team);
   }
   return [...groups.values()];
+}
+
+function teamHidden(team, finished, completed, passive) {
+  return (!passive && team.passive) || (!completed && finished);
+}
+
+function emptyTeamsText(hasFilters, hasTeams) {
+  if (hasFilters) return ['Ничего не найдено', 'Измените условия поиска или сбросьте фильтры.'];
+  if (hasTeams) return ['Команды скрыты', 'Включите показ завершённых потоков или отчисленных команд.'];
+  return ['Пока нет команд', 'Создайте первую команду, чтобы планировать встречи.'];
+}
+
+function selectedStatusLabel(status) {
+  if (!status) return 'все';
+  if (status.split(',').length === 1) return statuses[status] || status;
+  return `выбрано ${status.split(',').length}`;
 }
 
 function readCollapsed() {
@@ -169,6 +185,40 @@ export default function MyTeamsPage() {
     setFiltersOpen(false);
   }
 
+  function renderTeams() {
+    const [emptyTitle, emptyDescription] = emptyTeamsText(hasFilters, data.teams.length > 0);
+    if (loading) return <output className="tm-skeleton-grid" aria-label="Загрузка команд"><div /><div /></output>;
+    if (error) return <div className="tm-empty-state" role="alert"><h2>Не получилось загрузить команды</h2><p>Проверьте соединение и попробуйте ещё раз.</p>
+        <button type="button" className="tm-button tm-button-primary" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>;
+    if (!groups.length) return <div className="tm-empty-state"><h2>{emptyTitle}</h2>
+        <p>{emptyDescription}</p>
+        {hasFilters && <button type="button" className="tm-button tm-button-secondary" onClick={() => setParams({}, { replace: true })}>Сбросить фильтры</button>}</div>;
+    return <div className="tm-team-groups">{groups.map(group => <section className="tm-team-group" key={group.key}>
+        <h2><button type="button" className="tm-stream-toggle" aria-expanded={!collapsed[group.key]} aria-controls={`stream-${group.key}`}
+          onClick={() => toggleStream(group.key)}>
+          <span><strong>{group.stream?.name || 'Без потока'}</strong><small>{streamDescription(group)}</small></span><span className={`tm-stream-chevron${collapsed[group.key] ? ' is-collapsed' : ''}`} aria-hidden="true" />
+        </button></h2>
+        {!collapsed[group.key] && <table className="tm-team-table" id={`stream-${group.key}`}>
+          <caption className="tm-sr-only">Команды потока {group.stream?.name || 'Без потока'}</caption>
+          <thead><tr><th scope="col">Команда</th><th scope="col">Статус последней встречи</th><th scope="col">Оценка</th><th scope="col">Встречи</th><th scope="col">Следующая встреча</th></tr></thead>
+          <tbody>{group.teams.map(team => {
+            const meetings = data.meetings.filter(meeting => meeting.teamId === team.id);
+            const next = meetings.filter(meeting => meeting.status === 'SCHEDULED' && new Date(meeting.startDate) > new Date())
+              .sort((a, b) => new Date(a.startDate) - new Date(b.startDate))[0];
+            const done = team.meetingsCompletedCount ?? meetings.filter(meeting => ['COMPLETED', 'FINALLY_COMPLETED'].includes(meeting.status)).length;
+            return <tr key={team.id}>
+              <th scope="row"><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link></th>
+              <td data-label="Статус последней встречи"><span className={`tm-team-status tm-team-status-${team.passive ? 'passive' : team.status}`}>
+                {team.passive ? 'Отчислена' : statuses[team.status] || 'Нет статуса'}</span></td>
+              <td data-label="Оценка">{team.averageGrade == null ? '—' : Number(team.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+              <td data-label="Встречи">{done}{group.stream?.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
+              <td data-label="Следующая встреча">{next ? new Date(next.startDate).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'не запланирована'}</td>
+            </tr>;
+          })}</tbody>
+        </table>}
+      </section>)}</div>;
+  }
+
   return <AppShell role="TRACKER">
     <div className="tm-page-heading">
       <div><h1>Мои команды</h1><p>{loading ? 'Загружаем ваши команды' : `${visibleCount} ${plural(visibleCount, ['команда', 'команды', 'команд'])} в ${groups.length} ${plural(groups.length, ['потоке', 'потоках', 'потоках'])}`}</p></div>
@@ -187,15 +237,15 @@ export default function MyTeamsPage() {
           {streams.map(([key, item]) => <option key={key} value={key} data-active={item.active !== false && getStreamStatus(item.startDate, item.endDate).key === 'active' ? 'true' : undefined}>{item.name}</option>)}
         </SelectBox></label>
         <details className="tm-team-status-filter" ref={statusRef} onToggle={event => { if (event.currentTarget.open) setStatusDraft(status ? status.split(',') : []); }}>
-          <summary aria-label="Статус последней встречи">Статус последней встречи: {status ? status.split(',').length === 1 ? statuses[status] || status : `выбрано ${status.split(',').length}` : 'все'} <span aria-hidden="true">⌄</span></summary>
-          <div className="tm-team-status-menu" role="group" aria-label="Выбор статусов последних встреч">
+          <summary aria-label="Статус последней встречи">Статус последней встречи: {selectedStatusLabel(status)} <span aria-hidden="true">⌄</span></summary>
+          <fieldset className="tm-team-status-menu" aria-label="Выбор статусов последних встреч">
             <strong>Статус последней встречи</strong>
             {Object.entries(statuses).map(([key, label]) => <label key={key}><input type="checkbox" checked={statusDraft.includes(key)}
               onChange={event => setStatusDraft(previous => event.target.checked ? [...previous, key] : previous.filter(value => value !== key))} />
               <span className={`tm-team-status tm-team-status-${key}`}>{label}</span></label>)}
             <div className="tm-team-status-menu-actions"><button type="button" onClick={() => setStatusDraft([])}>Сбросить</button>
               <button type="button" className="tm-button tm-button-primary" onClick={applyStatus}>Применить</button></div>
-          </div>
+          </fieldset>
         </details>
       </div>}
       <div className="tm-team-switches">
@@ -227,36 +277,7 @@ export default function MyTeamsPage() {
       {stream && <button type="button" onClick={() => filter('stream', '')}>{streams.find(([key]) => key === stream)?.[1]?.name || 'Поток'} ×</button>}
       <button type="button" onClick={() => setParams({}, { replace: true })}>Сбросить фильтры</button>
     </div>}
-    {loading ? <div className="tm-skeleton-grid" role="status" aria-label="Загрузка команд"><div /><div /></div>
-      : error ? <div className="tm-empty-state" role="alert"><h2>Не получилось загрузить команды</h2><p>Проверьте соединение и попробуйте ещё раз.</p>
-        <button type="button" className="tm-button tm-button-primary" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>
-      : !groups.length ? <div className="tm-empty-state"><h2>{hasFilters ? 'Ничего не найдено' : data.teams.length ? 'Команды скрыты' : 'Пока нет команд'}</h2>
-        <p>{hasFilters ? 'Измените условия поиска или сбросьте фильтры.' : data.teams.length ? 'Включите показ завершённых потоков или отчисленных команд.' : 'Создайте первую команду, чтобы планировать встречи.'}</p>
-        {hasFilters && <button type="button" className="tm-button tm-button-secondary" onClick={() => setParams({}, { replace: true })}>Сбросить фильтры</button>}</div>
-      : <div className="tm-team-groups">{groups.map(group => <section className="tm-team-group" key={group.key}>
-        <h2><button type="button" className="tm-stream-toggle" aria-expanded={!collapsed[group.key]} aria-controls={`stream-${group.key}`}
-          onClick={() => toggleStream(group.key)}>
-          <span><strong>{group.stream?.name || 'Без потока'}</strong><small>{streamDescription(group)}</small></span><span className={`tm-stream-chevron${collapsed[group.key] ? ' is-collapsed' : ''}`} aria-hidden="true" />
-        </button></h2>
-        {!collapsed[group.key] && <table className="tm-team-table" id={`stream-${group.key}`}>
-          <caption className="tm-sr-only">Команды потока {group.stream?.name || 'Без потока'}</caption>
-          <thead><tr><th scope="col">Команда</th><th scope="col">Статус последней встречи</th><th scope="col">Оценка</th><th scope="col">Встречи</th><th scope="col">Следующая встреча</th></tr></thead>
-          <tbody>{group.teams.map(team => {
-            const meetings = data.meetings.filter(meeting => meeting.teamId === team.id);
-            const next = meetings.filter(meeting => meeting.status === 'SCHEDULED' && new Date(meeting.startDate) > new Date())
-              .sort((a, b) => new Date(a.startDate) - new Date(b.startDate))[0];
-            const done = team.meetingsCompletedCount ?? meetings.filter(meeting => ['COMPLETED', 'FINALLY_COMPLETED'].includes(meeting.status)).length;
-            return <tr key={team.id}>
-              <th scope="row"><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link></th>
-              <td data-label="Статус последней встречи"><span className={`tm-team-status tm-team-status-${team.passive ? 'passive' : team.status}`}>
-                {team.passive ? 'Отчислена' : statuses[team.status] || 'Нет статуса'}</span></td>
-              <td data-label="Оценка">{team.averageGrade == null ? '—' : Number(team.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td data-label="Встречи">{done}{group.stream?.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
-              <td data-label="Следующая встреча">{next ? new Date(next.startDate).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'не запланирована'}</td>
-            </tr>;
-          })}</tbody>
-        </table>}
-      </section>)}</div>}
+    {renderTeams()}
     {!loading && !error && !completed && completedCount > 0 && <p className="tm-hidden-streams">Завершённые потоки · {completedCount} — включите «Показывать завершённые потоки»</p>}
   </AppShell>;
 }

@@ -68,7 +68,7 @@ describe('CustomDateTimePicker', () => {
       render(<CustomDateTimePicker disabled={true} />);
       const displayElement = screen.getByRole('button');
       expect(displayElement).toHaveClass('disabled');
-      expect(displayElement).toHaveAttribute('tabindex', '-1');
+      expect(displayElement).toBeDisabled();
     });
 
     test('имеет правильные ARIA атрибуты', () => {
@@ -98,7 +98,7 @@ describe('CustomDateTimePicker', () => {
       const displayElement = screen.getByRole('button');
       
       await act(async () => {
-        fireEvent.keyDown(displayElement, { key: 'Enter' });
+          fireEvent.click(displayElement);
       });
       
       expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();
@@ -110,7 +110,7 @@ describe('CustomDateTimePicker', () => {
       const displayElement = screen.getByRole('button');
       
       await act(async () => {
-        fireEvent.keyDown(displayElement, { key: ' ' });
+          fireEvent.click(displayElement);
       });
       
       expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();

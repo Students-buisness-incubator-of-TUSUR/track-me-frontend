@@ -89,35 +89,56 @@ export default function SelectBox({ className = '', children, onChange, onKeyDow
     else if (bottom > menu.current.scrollTop + menu.current.clientHeight) menu.current.scrollTop = bottom - menu.current.clientHeight;
   }, [open, active, menuId]);
 
+  function moveActive(key) {
+    const allowed = options.map((option, index) => option.disabled ? -1 : index).filter(index => index >= 0);
+    if (!allowed.length) return;
+    if (key === 'Home') { setActive(allowed[0]); return; }
+    if (key === 'End') { setActive(allowed.at(-1)); return; }
+    const offset = key === 'ArrowDown' ? 1 : -1;
+    setActive(allowed[(allowed.indexOf(active) + offset + allowed.length) % allowed.length]);
+  }
+
+  function searchOption(event) {
+    event.preventDefault();
+    const items = open ? options : readOptions();
+    if (!open) show();
+    const now = Date.now();
+    const value = (now - search.current.at > 700 ? '' : search.current.value) + event.key.toLocaleLowerCase();
+    search.current = { value, at: now };
+    const index = items.findIndex(option => !option.disabled && option.label.toLocaleLowerCase().startsWith(value));
+    if (index >= 0) setActive(index);
+  }
+
   function keyDown(event) {
     onKeyDown?.(event);
     if (event.defaultPrevented || disabled) return;
-    if (readOnly) { if (event.key !== 'Tab') event.preventDefault(); return; }
-    if (event.key === 'Tab') { setOpen(false); return; }
-    if (event.key === 'Escape') { if (open) { event.preventDefault(); event.stopPropagation(); setOpen(false); } return; }
-    if (['Enter', ' '].includes(event.key)) {
-      event.preventDefault();
-      if (open) choose(active); else show();
+    if (readOnly) {
+      preventEditing(event);
       return;
     }
-    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-      event.preventDefault();
-      if (!open) { show(); return; }
-      const allowed = options.map((option, index) => option.disabled ? -1 : index).filter(index => index >= 0);
-      if (!allowed.length) return;
-      const current = allowed.indexOf(active);
-      setActive(event.key === 'Home' ? allowed[0] : event.key === 'End' ? allowed[allowed.length - 1]
-        : allowed[(current + (event.key === 'ArrowDown' ? 1 : -1) + allowed.length) % allowed.length]);
-    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      const items = open ? options : readOptions();
-      if (!open) show();
-      const now = Date.now();
-      const value = (now - search.current.at > 700 ? '' : search.current.value) + event.key.toLocaleLowerCase();
-      search.current = { value, at: now };
-      const index = items.findIndex(option => !option.disabled && option.label.toLocaleLowerCase().startsWith(value));
-      if (index >= 0) setActive(index);
+    switch (event.key) {
+      case 'Tab': setOpen(false); break;
+      case 'Escape':
+        if (!open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        break;
+      case 'Enter': case ' ':
+        event.preventDefault();
+        if (open) choose(active); else show();
+        break;
+      case 'ArrowDown': case 'ArrowUp': case 'Home': case 'End':
+        event.preventDefault();
+        if (open) moveActive(event.key); else show();
+        break;
+      default:
+        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) searchOption(event);
     }
+  }
+
+  function preventEditing(event) {
+    if (event.key !== 'Tab') event.preventDefault();
   }
 
   return <div ref={wrapper} className={`select-box_container tm-select ${className}${open ? ' is-open' : ''}`}>
@@ -133,11 +154,12 @@ export default function SelectBox({ className = '', children, onChange, onKeyDow
     {open && createPortal(<div ref={menu} id={menuId} role="listbox" className="tm-select-popover" style={position}
       aria-label={props['aria-label'] || control.current?.labels?.[0]?.textContent || 'Варианты выбора'}>
       <span id={`${menuId}-active-description`} hidden>Активный поток</span>
-      {options.length ? options.map((option, index) => <div key={`${option.value}-${index}`} id={`${menuId}-${index}`} role="option"
+      {options.length ? options.map((option, index) => <div key={`${option.value}-${index}`} id={`${menuId}-${index}`} role="option" tabIndex={-1}
         aria-selected={option.value === control.current.value} aria-disabled={option.disabled || undefined}
         aria-describedby={option.active ? `${menuId}-active-description` : undefined}
         className={`tm-select-option${active === index ? ' is-active' : ''}${option.value === control.current.value ? ' is-selected' : ''}${option.disabled ? ' is-disabled' : ''}`}
-        onPointerMove={() => { if (!option.disabled) setActive(index); }} onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}>
+        onPointerMove={() => { if (!option.disabled) setActive(index); }} onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}
+        onKeyDown={event => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); choose(index); } }}>
         <span className="tm-select-option-label">{option.active && <span className="tm-select-active-dot" aria-hidden="true" />}{option.label}</span>{option.value === control.current.value && <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="m4 10 4 4 8-8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>}
       </div>) : <div className="tm-select-empty">Нет вариантов</div>}
     </div>, control.current?.closest('dialog') || document.body)}

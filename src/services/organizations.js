@@ -50,7 +50,8 @@ export async function toggleOrganization(id, active) {
 }
 export async function deleteOrganization(id, { confirmation }) {
   await request(`${base}/${encodeURIComponent(id)}?${new URLSearchParams({ confirmation })}`, { method: 'DELETE' }, false);
-  try { await getOrganization(id); } catch (error) { if (error.status === 404) return; throw error; }
+  try { await getOrganization(id); } catch (error) { if (error.status === 404) return;
+    throw error; }
   throw new Error('Удаление не подтверждено. Обновите список организаций.');
 }
 export async function listOrganizationUsers(id) {

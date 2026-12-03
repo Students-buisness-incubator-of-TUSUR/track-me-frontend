@@ -47,3 +47,4 @@
   .tm-team-create-card { padding: 20px 16px; }
   .tm-team-create-actions > button { flex: 1; }
 }
+output.tm-team-create-card { display: block; }

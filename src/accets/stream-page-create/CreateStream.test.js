@@ -10,7 +10,7 @@ import { fetchTeams } from '../../services/requests';
 jest.mock('react-router-dom', () => ({
   useNavigate: jest.fn(),
   useParams: jest.fn(),
-  useNavigate: jest.fn(),
+  useLocation: () => ({ pathname: '/edit-stream/1', search: '', hash: '', state: null }),
 }));
 
 jest.mock('../stream-page-hooks/useStreamForm', () => ({
@@ -69,7 +69,7 @@ describe('CreateStream Component', () => {
     render(<CreateStream />);
     const closeButton = screen.getByRole('button', { name: /×/i, classes: /create-stream-close/i });
     fireEvent.click(closeButton);
-    expect(mockNavigate).toHaveBeenCalledWith(-1);
+    expect(mockNavigate).toHaveBeenCalledWith('/streams', { state: undefined });
   });
 
   // Test line 42: Stream title rendering

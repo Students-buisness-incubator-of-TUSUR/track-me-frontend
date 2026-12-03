@@ -1,9 +1,10 @@
+import { getPrimaryRole } from '../../utils/user-role';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import "./team-card.css";
 import MeetingCreate from "../meeting-card/MeetingCreate.js";
 import { getCsrfConfigForFetch } from "../../utils/csrf-utils";
-import { validateMeetingDateChange } from "../../utils/date-utils";
+import { toLocalDateTimeInput, validateMeetingDateChange } from "../../utils/date-utils";
 import Header from "../header/header";
 import { useGetUserInfo } from "../../services/util";
 import { fetchTrackers } from "../../services/requests";
@@ -12,6 +13,9 @@ import { ReactComponent as CloseIcon } from '../../files/close.svg';
 import TextBox from "../text-box/text-box";
 import { adminRoleName, backendURLBackend, backendURLMeeting, backendURLSSO, superadminRoleName } from "../../services/constants";
 import CheckBox from "../check-box/check-box";
+import RouteLeaveGuard from "../app-shell/RouteLeaveGuard";
+import TrackerIcon from "../app-shell/TrackerIcon";
+import { teamReturnTarget } from '../../utils/team-navigation';
 
 const backendHost = backendURLBackend;
 const backendHost1 = backendURLSSO;
@@ -20,6 +24,7 @@ const backendHost2 = backendURLMeeting;
 const getMeetingStatusClass = (status) => {
   switch (status) {
     case "COMPLETED":
+    case "FINALLY_COMPLETED":
       return "team-card_meeting-status-completed";
     case "NOT_HAPPENED":
     case "COMPLETED_AS_NOT_HAPPENED":
@@ -60,10 +65,11 @@ const [isTrackerDropdownOpen, setIsTrackerDropdownOpen] = useState(false);
   const location = useLocation();
   const passedUsername = location.state?.username;
  const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
-  const from = location.state?.from || "/team-cards";
   const previousPage = location.state?.page ?? 0;
 
   const [role, setRole] = useState(null);
+  const from = teamReturnTarget(location.state, role);
+  const returnState = { ...location.state?.returnState, ...(location.state?.showTeamsWarning ? { showTeamsWarning: true } : {}), restoredPage: previousPage };
   const [username, setUsername] = useState(null);
 
   const [allTeamCards, setAllTeamCards] = useState([]); // eslint-disable-line no-unused-vars
@@ -80,8 +86,11 @@ const [isTrackerDropdownOpen, setIsTrackerDropdownOpen] = useState(false);
   const [ntiMarkets, setNtiMarkets] = useState([]);
   const [trackers, setTrackers] = useState([]);
   const [trackerFullName, setTrackerFullName] = useState("");
-  const forceEdit = query.get("edit") === "true";
+  const forceEdit = location.pathname.endsWith("/edit") || query.get("edit") === "true";
+  const detailPath = location.pathname.replace(/\/edit\/?$/, "");
+  const allowLeave = useRef(false);
   const [isEditing, setIsEditing] = useState(forceEdit);
+  useEffect(() => { setIsEditing(forceEdit); allowLeave.current = false; }, [forceEdit]);
   const [selectedMarket, setSelectedMarket] = useState(null);
   const [selectedTRL, setSelectedTRL] = useState(null);
   const [selectedStreamId, setSelectedStreamId] = useState(null);
@@ -91,6 +100,8 @@ const [isTrackerDropdownOpen, setIsTrackerDropdownOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [apiError, setApiError] = useState(null);
   const [maxMeetingsCount, setMaxMeetingsCount] = useState(0);
+  const [meetingsLoading, setMeetingsLoading] = useState(true);
+  const [meetingsError, setMeetingsError] = useState("");
   const trlLevels = useMemo(() => [
     { id: 1, label: "0-2" },
     { id: 2, label: "3-5" },
@@ -225,7 +236,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
 
   const user = useGetUserInfo();
   useEffect(() => {
-    setRole(user.roles[0]);
+    setRole(getPrimaryRole(user?.roles));
     setUsername(user.username);
   }, [user]);
 
@@ -265,6 +276,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
   };
   
   const loadMeetings = useCallback(async () => {
+    setMeetingsError("");
     try {
       const response = await fetch(
         `${backendHost2}/api/v1/meetings?teamCardId=${id}&page=${currentPage}&size=1000`,
@@ -282,7 +294,10 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
       setMeetings(sortedMeetings);
       setTotalPages(data.totalPages || 1);
     } catch (error) {
+      setMeetingsError("Не удалось загрузить встречи");
       handleApiError(error, "загрузке встреч");
+    } finally {
+      setMeetingsLoading(false);
     }
   }, [id, currentPage]);
 
@@ -309,6 +324,8 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
 
       if (found) {
         setTeamData(found);
+        setOriginalData({ ...found, ntiMarketIds: found.ntiMarkets?.map(market => market.id) || [],
+          description: found.description || '', meetingRoomLink: found.meetingRoomLink || '', passive: found.passive ?? false });
         setEditedData(prev => ({
           ...prev,
           ...found,
@@ -550,7 +567,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
   const hasUnsavedChanges = () => {
   if (!isEditing || !originalData) return false;
   
-  const fieldsToCheck = ['name', 'meetingRoomLink', 'description', 'ntiMarketIds', 'readinessLevel', 'username'];
+  const fieldsToCheck = ['name', 'meetingRoomLink', 'description', 'ntiMarketIds', 'readinessLevel', 'username', 'passive'];
   for (const field of fieldsToCheck) {
     const original = originalData[field];
     const current = editedData[field];
@@ -568,14 +585,21 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
       return true;
     }
   }
-  return false;
+  return Boolean(selectedStreamId && streamInfo?.id && selectedStreamId !== streamInfo.id);
 };
+
+  useEffect(() => {
+    if (!isEditing) return;
+    const warn = event => { if (!allowLeave.current && hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ''; } };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  });
 
   const handleMeetingClick = async (meeting) => {
     if (hasUnsavedChanges()) {
       await handleSave();
     }
-    navigate(`/meeting/${meeting.id}?teamId=${id}&username=${username}`);
+    navigate(`/meeting/${meeting.id}?teamId=${id}&username=${username}`, { state: { teamReturnContext: location.state || {}, teamPath: location.pathname + location.search + location.hash } });
   };
 
   useEffect(() => {
@@ -696,7 +720,9 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
       setTeamData({ ...updated, passive: editedData.passive ?? false });
       setEditedData({ ...updated, passive: editedData.passive ?? false });
       setOriginalData(null);
+      allowLeave.current = true;
       setIsEditing(false);
+      navigate(detailPath, { replace: true, state: location.state });
 
     } catch (error) {
       handleApiError(error, "сохранении карточки");
@@ -866,130 +892,38 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
         throw new Error(`Ошибка при удалении: ${response.status}`);
       }
 
-      navigate(from); // или `navigate(-1)` для возврата
+      navigate(from, { state: returnState });
     } catch (error) {
       handleApiError(error, "удалении карточки");
     }
   };
 
-  return (
-    <>
-      <Header userRole={role} />
-      {apiError && (
-        <div className="team-card_error-message" data-testid="api-error">
-          {apiError}
-        </div>
-      )}
-      {meetingError && (
-        <div className="team-card_error-message" data-testid="meeting-error">
-          {meetingError}
-        </div>
-      )}
-      {showDeleteModal && (
-        <button
-          type="button"
-          className="team-card_confirm-modal-overlay"
-          onClick={() => setShowDeleteModal(false)}
-          aria-label="Закрыть модальное окно"
-          data-testid="delete-modal-overlay"
-        >
-          <div
-            className="team-card_confirm-modal"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.stopPropagation();
-              }
-            }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-meeting-title"
-            tabIndex={-1}
-          >
-            <h3 id="delete-meeting-title">Подтвердите удаление</h3>
-            <p>
-              Вы уверены, что хотите удалить эту встречу? <br />
-              <strong>Это действие нельзя отменить.</strong>
-            </p>
-            <div className="team-card_confirm-modal-buttons">
-              <button
-                className="team-card_confirm-button no"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowDeleteModal(false);
-                }}
-                data-testid="close-confirm-meeting"
-              >
-                Отмена
-              </button>
-              <button
-                className="team-card_confirm-button yes"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  deleteMeeting();
-                }}
-                data-testid="confirm-delete-meeting"
-              >
-                Удалить
-              </button>
-            </div>
-          </div>
-        </button>
-      )}
-      <div className="team-card_main">
-        <div className="team-card_container">
-          <div className="team-card_header">
-            <button
-              onClick={() =>
-                navigate(from, {
-                  state: {
-                    restoredPage: previousPage
-                  }
-                })
-              }
-              className="team-card_close-button"
-            >
-              <CloseIcon />
-            </button>
-            {teamData.passive && !isEditing && role === "TRACKER" ? (
-              <div className="team-card_tooltip-wrapper">
-                <span className="team-card_passive-badge">Отчислена</span>
-                <span className="team-card_tooltip-text">Карточку отчисленной команды нельзя редактировать</span>
+  const completedMeetings = meetings.filter(meeting => ["COMPLETED", "FINALLY_COMPLETED"].includes(meeting.status));
+  const latestTeamStatus = [...completedMeetings].reverse().find(meeting => meeting.teamStatus)?.teamStatus;
+  const teamStatusLabels = { OK: "Всё хорошо", WITH_ISSUES: "Есть проблемы", MANY_ISSUES: "Есть большие проблемы" };
+  const meetingStatusLabels = { COMPLETED: "Состоялась", FINALLY_COMPLETED: "Состоялась", SCHEDULED: "Запланирована", NOT_HAPPENED: "Не состоялась", COMPLETED_AS_NOT_HAPPENED: "Не состоялась" };
+  const nextMeeting = meetings.filter(meeting => meeting.status === "SCHEDULED" && new Date(meeting.startDate) > new Date()).sort((a, b) => new Date(a.startDate) - new Date(b.startDate))[0];
+  const roomLink = /^https?:\/\//i.test(teamData.meetingRoomLink || "") ? teamData.meetingRoomLink : null;
+
+  const trackerDisplayName = trackerFullName || teamData.username || 'Не назначен';
+  const trackerInitials = trackerDisplayName.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+
+  const descriptionField = <>
+              <div className="team-card_field team-card_description-field team-card_edit-description">
+                <p>Описание:</p>
+                <TextBox
+                  className="team-card_field-description-input"
+                  name="description"
+                  value={editedData.description || ""}
+                  onChange={handleChange}
+                  readOnly={!canEdit}
+                  placeholder="Описание карточки"
+                />
               </div>
-            ) : (
-              <button
-                onClick={isEditing ? handleSave : () => { setOriginalData({...editedData}); setIsEditing(true); }}
-                className="team-card_etc-button"
-              >
-                {isLoading ? "Сохранение..." : (isEditing ? "Сохранить" : "Редактировать")}
-              </button>
-            )}
-            {[adminRoleName, superadminRoleName].includes(role) && isEditing && (
-              <button
-                type="button"
-                className={`team-card_passive-toggle ${editedData.passive ? 'team-card_passive-toggle-return' : 'team-card_passive-toggle-expel'}`}
-                onClick={() => setEditedData(prev => ({ ...prev, passive: !prev.passive }))}
-              >
-                {editedData.passive ? 'Вернуть' : 'Отчислить'}
-              </button>
-            )}
-            {teamData.averageGrade !== undefined && teamData.averageGrade !== null && (
-              <div
-                className={`team-card_team-rating ${teamData.averageGrade >= 0.51 ? 'team-card_rating-green' :
-                    teamData.averageGrade >= 0.26 ? 'team-card_rating-yellow' :
-                      'team-card_rating-red'
-                  }`}
-              >
-                {teamData.averageGrade.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-            )}
-            {teamData.passive && !isEditing && role !== "TRACKER" && (
-              <span className="team-card_passive-badge">Отчислена</span>
-            )}
-          </div>
-          <div className="team-card_row">
-            <div className="team-card_fields">
-              <div className="team-card_field">
+  </>;
+
+  const trackerField = <>
+              <div className="team-card_field team-card_edit-tracker">
   <p>Трекер:</p>
   {isEditing && role !== "TRACKER" ? (
     <div
@@ -1087,7 +1021,9 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
   />
 )}
               </div>
-              <div className="team-card_field">
+  </>;
+  const nameField = <>
+              {isEditing && <div className="team-card_field team-card_edit-name">
                 <p>Название команды:</p>
                 <InputBox
                   className="team-card_field-input"
@@ -1096,10 +1032,11 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
                   onChange={handleChange}
                   readOnly={!canEdit}
                 />
-              </div>
-              <div className="team-card_field">
+              </div>}
+  </>;
+  const marketsField = <>
+              {isEditing && <div className="team-card_field team-card_edit-markets">
                 <p>Рынки НТИ:</p>
-                {isEditing ? (
                   <CheckBox
                     className="team-card_field-nti-checkbox"
                     title={(selectedMarket?.length > 0
@@ -1118,22 +1055,11 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
                       </label>
                     ))}
                   </CheckBox>
-                ) : (
-                  <div className="team-card_field-nti-container">
-                    {(teamData.ntiMarkets || []).map((market) => (
-                      <InputBox
-                        key={market.id}
-                        className="team-card_field-nti-input"
-                        value={market.displayName}
-                        readOnly
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="team-card_field">
+              </div>}
+  </>;
+  const trlField = <>
+              {isEditing && <div className="team-card_field team-card_edit-trl">
                 <p>TRL:</p>
-                {isEditing ? (
                   <CheckBox
                     className="team-card_field-trl-checkbox"
                     title={selectedTRL?.label || "TRL"}
@@ -1152,16 +1078,11 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
                       </label>
                     ))}
                   </CheckBox>
-                ) : (
-                  <InputBox
-                    className="team-card_field-trl-input"
-                    value={selectedTRL?.label || "TRL"}
-                    readOnly
-                  />
-                )}
-              </div>
+              </div>}
+  </>;
+  const roomField = <>
               {isEditing && (
-                <div className="team-card_field">
+                <div className="team-card_field team-card_edit-room">
                   <p>Ссылка на комнату:</p>
                   <InputBox
                     className="team-card_field-input"
@@ -1172,8 +1093,10 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
                   />
                 </div>
               )}
+  </>;
+  const streamField = <>
               {[adminRoleName, superadminRoleName].includes(role) && isEditing && (
-                <div className="team-card_field" data-testid="stream-field">
+                <div className="team-card_field team-card_edit-stream" data-testid="stream-field">
                   <p>Поток:</p>
                   <CheckBox
                     className="team-card_field-stream-checkbox"
@@ -1209,22 +1132,197 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
                   </CheckBox>
                 </div>
               )}
-              <div className="team-card_field team-card_description-field">
-                <p>Описание:</p>
-                <TextBox
-                  className="team-card_field-description-input"
-                  name="description"
-                  value={editedData.description || ""}
-                  onChange={handleChange}
-                  readOnly={!canEdit}
-                  placeholder="Описание карточки"
-                />
+
+    {isEditing && role === "TRACKER" && <div className="team-card_field team-card_edit-stream"><p>Поток:</p><InputBox value={streamInfo?.name || teamData.streams?.[0]?.name || teamData.stream?.name || ""} readOnly /></div>}
+  </>;
+  const teamFields = isEditing ? <>{streamField}{nameField}{trackerField}{marketsField}{trlField}{roomField}{descriptionField}</> : <>
+    <p className="team-card_description">{teamData.description || 'Описание не добавлено'}</p>
+    <div className="team-card_tags" aria-label="Характеристики команды">
+      {teamData.readinessLevel && <span className="team-card_market">TRL {teamData.readinessLevel}</span>}
+      {(teamData.ntiMarkets || []).map(market => <span key={market.id} className="team-card_market">{market.displayName || market.name}</span>)}
+    </div>
+    <div className="team-card_people">
+      <div><p>Трекер команды</p><strong className="team-card_tracker-name"><span className="team-card_avatar" aria-hidden="true">{trackerInitials}</span>{trackerDisplayName}</strong></div>
+    </div>
+    <div className="team-card_room"><p>Комната для встреч</p>{roomLink ? <a className="team-card_room-link" href={roomLink} aria-label={`Комната для встреч: ${roomLink}`} target="_blank" rel="noopener noreferrer">{roomLink}</a> : <span>Не указана</span>}</div>
+  </>;
+
+  return (
+    <>
+      <RouteLeaveGuard when={() => !allowLeave.current && hasUnsavedChanges()} />
+      <Header userRole={role} />
+      {apiError && (
+        <div className="team-card_error-message" role="alert" data-testid="api-error">
+          {apiError}
+        </div>
+      )}
+      {meetingError && (
+        <div className="team-card_error-message" role="alert" data-testid="meeting-error">
+          {meetingError}
+        </div>
+      )}
+      {showDeleteModal && (
+        <button
+          type="button"
+          className="team-card_confirm-modal-overlay"
+          onClick={() => setShowDeleteModal(false)}
+          aria-label="Закрыть модальное окно"
+          data-testid="delete-modal-overlay"
+        >
+          <div
+            className="team-card_confirm-modal"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.stopPropagation();
+              }
+            }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-meeting-title"
+            tabIndex={-1}
+          >
+            <h3 id="delete-meeting-title">Подтвердите удаление</h3>
+            <p>
+              Вы уверены, что хотите удалить эту встречу? <br />
+              <strong>Это действие нельзя отменить.</strong>
+            </p>
+            <div className="team-card_confirm-modal-buttons">
+              <button
+                className="team-card_confirm-button no"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowDeleteModal(false);
+                }}
+                data-testid="close-confirm-meeting"
+              >
+                Отмена
+              </button>
+              <button
+                className="team-card_confirm-button yes"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  deleteMeeting();
+                }}
+                data-testid="confirm-delete-meeting"
+              >
+                Удалить
+              </button>
+            </div>
+          </div>
+        </button>
+      )}
+      {isEditing ? <main className="team-card_main team-card_edit-page">
+        <div className="team-card_edit-container">
+          <nav className="team-card_edit-breadcrumbs" aria-label="Хлебные крошки"><Link to={from} state={returnState}>{role === "TRACKER" ? "Мои команды" : "Команды"}</Link><span>/</span><Link to={detailPath} state={location.state}>{teamData.name || "Карточка команды"}</Link><span>/ Редактирование</span></nav>
+          <h1>Редактирование команды</h1>
+          <p className="team-card_edit-intro">{role === "TRACKER" ? "Изменения увидят администраторы" : "Изменения увидят трекер и администраторы"}</p>
+          {!teamData.id || !role ? <p role="status">Загрузка команды…</p> : !canEdit ? <div role="alert"><p>Карточку отчисленной команды нельзя редактировать</p><Link to={detailPath} state={location.state}>Вернуться к команде</Link></div> : <>
+            <form className="team-card_fields team-card_edit-form" onSubmit={event => { event.preventDefault(); handleSave(); }}>
+              {teamFields}
+              <div className="team-card_edit-actions">
+                <button type="submit" className="team-card_schedule-button" disabled={isLoading}>{isLoading ? "Сохранение..." : "Сохранить"}</button>
+                <button type="button" className="team-card_etc-button" disabled={isLoading} onClick={() => navigate(detailPath, { state: location.state })}>Отмена</button>
+              </div>
+            </form>
+            {[adminRoleName, superadminRoleName].includes(role) && <div className="team-card_edit-admin-actions">
+              <button type="button" className={`team-card_passive-toggle ${editedData.passive ? 'team-card_passive-toggle-return' : 'team-card_passive-toggle-expel'}`} onClick={() => setEditedData(previous => ({ ...previous, passive: !previous.passive }))}>{editedData.passive ? "Вернуть" : "Отчислить"}</button>
+              <button type="button" className="team-card_etc-button team-card_deactivate-button" onClick={handleDeactivate}>Деактивировать</button>
+            </div>}
+          </>}
+        </div>
+      </main> : (
+      <div className="team-card_main">
+        <div className="team-card_container">
+          <div className="team-card_title"><p>{role === "TRACKER" ? "Мои команды" : "Команды"} / Карточка команды</p><h1>{teamData.name || "Карточка команды"}</h1>
+          {streamInfo && (
+            <div className="team-card_stream-container">
+              <span>Поток:</span>
+              <div className="team-card_stream-data">
+                <span>{streamInfo.name}</span>
+                <span>{getCommandCountText(teamCardsCount)}</span>
+                <span>{formatDates(streamInfo.startDate, streamInfo.endDate)}</span>
               </div>
             </div>
+          )}
+
+          </div>
+          <div className="team-card_header">
+              <button
+                className="team-card_schedule-button"
+                onClick={() => {
+                // Админ может создавать встречи для пассивной команды
+                if (teamData.passive && role !== "ADMIN" && role !== "SUPER_ADMIN") {
+                    setMeetingError("Нельзя создавать встречи для отчисленной команды");
+                    setTimeout(() => setMeetingError(""), 3000);
+                    return;
+                }
+                  if (checkMeetingCreation()) {
+                    setShowMeetingCreate(true);
+                  }
+                }}
+              >
+                Запланировать
+              </button>
+            <button
+              onClick={() =>
+                navigate(from, {
+                  state: returnState
+                })
+              }
+              className="team-card_close-button"
+              aria-label="Назад к командам"
+            >
+              <CloseIcon />
+            </button>
+            {teamData.passive && !isEditing && role === "TRACKER" ? (
+              <div className="team-card_tooltip-wrapper">
+                <span className="team-card_passive-badge">Отчислена</span>
+                <span className="team-card_tooltip-text">Карточку отчисленной команды нельзя редактировать</span>
+              </div>
+            ) : (
+              <button
+                onClick={() => { setOriginalData({...editedData}); setIsEditing(true); navigate(`${detailPath}/edit`, { state: location.state }); }}
+                className="team-card_etc-button"
+                disabled={isLoading}
+              >
+                {isLoading ? "Сохранение..." : (isEditing ? "Сохранить" : "Редактировать")}
+              </button>
+            )}
+            {[adminRoleName, superadminRoleName].includes(role) && isEditing && (
+              <button
+                type="button"
+                className={`team-card_passive-toggle ${editedData.passive ? 'team-card_passive-toggle-return' : 'team-card_passive-toggle-expel'}`}
+                onClick={() => setEditedData(prev => ({ ...prev, passive: !prev.passive }))}
+              >
+                {editedData.passive ? 'Вернуть' : 'Отчислить'}
+              </button>
+            )}
+            {teamData.passive && !isEditing && role !== "TRACKER" && (
+              <span className="team-card_passive-badge">Отчислена</span>
+            )}
+          </div>
+          <div className="team-card_summary" role="region" aria-label="Сводка команды">
+            <div><span>Статус последней встречи</span><strong className={`team-card_status-value team-card_status-${latestTeamStatus}`}>{teamStatusLabels[latestTeamStatus] && <TrackerIcon name={latestTeamStatus} />}{teamStatusLabels[latestTeamStatus] || "Не указан"}</strong></div>
+            <div><span>Оценка команды</span><strong className={`team-card_team-rating ${typeof teamData.averageGrade !== 'number' ? '' : teamData.averageGrade >= 0.51 ? 'team-card_rating-green' : teamData.averageGrade >= 0.26 ? 'team-card_rating-yellow' : 'team-card_rating-red'}`}>{typeof teamData.averageGrade === 'number' ? teamData.averageGrade.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</strong></div>
+            <div><span>Встречи</span><strong>{completedMeetings.length}{maxMeetingsCount > 0 ? ` из ${maxMeetingsCount}` : ""}</strong><small>состоялись</small></div>
+            <div><span>Следующая встреча</span><strong>{nextMeeting ? new Date(nextMeeting.startDate).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : "не запланирована"}</strong></div>
+          </div>
+          <div className="team-card_row">
+            <div className="team-card_fields">
+              <h2>О команде</h2>
+              {teamFields}
+            </div>
             <div className="team-card_meetings-container">
+              <h2>Встречи <span className="team-card_count">{meetings.length}</span></h2>
+              <div className="team-card_meetings-columns" aria-hidden="true"><span>Дата</span><span>Встреча</span><span>Статус команды</span></div>
               <div className="team-card_meetings-list">
+                {meetingsLoading && <p role="status">Загружаем встречи…</p>}
+                {meetingsError && <div role="alert">{meetingsError} <button type="button" onClick={loadMeetings}>Повторить</button></div>}
+                {!meetingsLoading && !meetingsError && meetings.length === 0 && <p className="team-card_empty">Встреч пока нет. Запланируйте первую встречу команды.</p>}
                 {meetings.map((meeting) => editingMeetingId === meeting.id ? (
                   <div
+                    key={meeting.id}
                     className={`team-card_meetings-button team-card_meeting-editing-container team-card_meeting-text ${getMeetingStatusClass(meeting.status)}`}
                   >
                     <input
@@ -1232,7 +1330,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
                       type="datetime-local"
                       value={newMeetingDate}
                       onChange={(e) => setNewMeetingDate(e.target.value)}
-                      min={new Date().toISOString().slice(0, 16)}
+                      min={toLocalDateTimeInput(new Date())}
                     />
                     <button
                       className="team-card_meeting-edit-button team-card_meeting-edit-button-save"
@@ -1268,10 +1366,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
                     )}
                   </div>
                 ) : (
-                  <button
-                    className={`team-card_meetings-button team-card_meeting-text ${getMeetingStatusClass(meeting.status)}`}
-                    onClick={() => handleMeetingClick(meeting)}
-                  >
+                  <div key={meeting.id} className="team-card_meeting-row">
                     <button
                       className="team-card_meeting-date team-card_meeting-text"
                       onClick={(e) => { e.stopPropagation(); handleDateChange(meeting.id, meeting.startDate); }}
@@ -1280,31 +1375,22 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
                         day: '2-digit',
                         month: '2-digit'
                       })}
+                      <small>{new Date(meeting.startDate).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</small>
                     </button>
-                    <span>Встреча {meeting.number}</span>
-                  </button>
+                    <button className={`team-card_meetings-button team-card_meeting-text ${getMeetingStatusClass(meeting.status)}`} onClick={() => handleMeetingClick(meeting)}>
+                      <span>Встреча {meeting.number}</span>
+                      <span className="team-card_meeting-status-label">{meetingStatusLabels[meeting.status] || "Статус не указан"}</span>
+                    </button>
+                    <span className={`team-card_team-status team-card_status-value team-card_status-${meeting.teamStatus}`}>{teamStatusLabels[meeting.teamStatus] && <TrackerIcon name={meeting.teamStatus} />}{teamStatusLabels[meeting.teamStatus] || "—"}</span>
+                    <button className="team-card_open-meeting" onClick={() => handleMeetingClick(meeting)} aria-label={`Открыть встречу ${meeting.number}`}>Открыть</button>
+                  </div>
                 ))}
               </div>
-              <button
-                className="team-card_meetings-button"
-                onClick={() => {
-                // Админ может создавать встречи для пассивной команды
-                if (teamData.passive && role !== "ADMIN" && role !== "SUPER_ADMIN") {
-                    setMeetingError("Нельзя создавать встречи для отчисленной команды");
-                    setTimeout(() => setMeetingError(""), 3000);
-                    return;
-                }
-                  if (checkMeetingCreation()) {
-                    setShowMeetingCreate(true);
-                  }
-                }}
-              >
-                Запланировать
-              </button>
               {showMeetingCreate && (
                 <MeetingCreate
                   teamId={id}
-                  onClose={() => setShowMeetingCreate(false)}
+                  showSuccess
+                  onClose={() => { setShowMeetingCreate(false); loadMeetings(); }}
                   userRole={role}
                 />
               )}
@@ -1322,18 +1408,10 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
               </button>
             </div>
           )}
-          {streamInfo && (
-            <div className="team-card_stream-container">
-              <span>Поток:</span>
-              <div className="team-card_stream-data">
-                <span>{streamInfo.name}</span>
-                <span>{getCommandCountText(teamCardsCount)}</span>
-                <span>{formatDates(streamInfo.startDate, streamInfo.endDate)}</span>
-              </div>
-            </div>
-          )}
+
         </div>
       </div>
+      )}
     </>
   );
 };

@@ -3,7 +3,7 @@ const datePart = (value) => String(value || "").slice(0, 10);
 const isActiveStream = (stream, today) => {
   const start = datePart(stream.startDate);
   const end = datePart(stream.endDate);
-  return Boolean(start && end && start <= today && today <= end);
+  return stream.active !== false && Boolean(start && end && start <= today && today <= end);
 };
 
 const streamKey = (stream) => String(stream.id || stream.name || "");
@@ -23,7 +23,13 @@ const compareNames = (first, second) => {
   });
 };
 
-export const orderTrackerTeams = (cards, streams, today) => {
+export const compareTeamCards = (first, second, passiveLast = true) =>
+  (passiveLast ? Number(first.passive === true) - Number(second.passive === true) : 0) ||
+  (Number(second.averageGrade) || 0) - (Number(first.averageGrade) || 0) ||
+  compareNames(first.name, second.name) ||
+  String(first.id ?? '').localeCompare(String(second.id ?? ''));
+
+export const orderTrackerTeams = (cards, streams, today, { mode = 'personal', streamId = '' } = {}) => {
   const catalog = new Map(streams.flatMap((stream) => [
     stream.id && [String(stream.id), stream],
     stream.name && [stream.name, stream],
@@ -35,42 +41,46 @@ export const orderTrackerTeams = (cards, streams, today) => {
       ...stream,
     }));
     teamStreams.sort((first, second) =>
-      Number(isActiveStream(second, today)) - Number(isActiveStream(first, today)) ||
-      datePart(second.startDate).localeCompare(datePart(first.startDate)) ||
-      compareNames(first.name, second.name)
+      (mode === 'personal' ? Number(isActiveStream(second, today)) - Number(isActiveStream(first, today)) : 0) ||
+      (mode !== 'personal' || (isActiveStream(first, today) && isActiveStream(second, today))
+        ? datePart(second.endDate).localeCompare(datePart(first.endDate)) : 0) ||
+      (mode === 'personal' ? datePart(second.startDate).localeCompare(datePart(first.startDate)) || compareNames(first.name, second.name) : 0) ||
+      streamKey(first).localeCompare(streamKey(second))
     );
-    return { card, stream: teamStreams[0] || null };
+    return { card, stream: teamStreams.find(stream => streamId && streamKey(stream) === String(streamId)) || teamStreams[0] || null };
   });
 
   const activeStreams = entries
     .map(({ stream }) => stream)
     .filter((stream) => stream && isActiveStream(stream, today));
   activeStreams.sort((first, second) =>
+    datePart(second.endDate).localeCompare(datePart(first.endDate)) ||
     datePart(second.startDate).localeCompare(datePart(first.startDate)) ||
     compareNames(first.name, second.name)
   );
   const activeStreamKey = activeStreams.length ? streamKey(activeStreams[0]) : null;
 
   entries.sort((first, second) => {
-    const firstPrimary = activeStreamKey && streamKey(first.stream || {}) === activeStreamKey;
-    const secondPrimary = activeStreamKey && streamKey(second.stream || {}) === activeStreamKey;
-    if (firstPrimary !== secondPrimary) return firstPrimary ? -1 : 1;
+    const firstActive = Boolean(first.stream && isActiveStream(first.stream, today));
+    const secondActive = Boolean(second.stream && isActiveStream(second.stream, today));
+    if (mode === 'personal' && firstActive !== secondActive) return firstActive ? -1 : 1;
 
-    const firstActive = first.stream && isActiveStream(first.stream, today);
-    const secondActive = second.stream && isActiveStream(second.stream, today);
-    if (firstActive !== secondActive) return firstActive ? -1 : 1;
-
-    const streamDateOrder = datePart(second.stream?.startDate).localeCompare(datePart(first.stream?.startDate));
+    const streamDateOrder = mode !== 'personal' || firstActive
+      ? datePart(second.stream?.endDate).localeCompare(datePart(first.stream?.endDate)) : 0;
     if (streamDateOrder) return streamDateOrder;
 
-    const streamNameOrder = compareNames(first.stream?.name, second.stream?.name);
-    if (streamNameOrder) return streamNameOrder;
+    if (mode === 'personal') {
+      const personalStreamOrder = datePart(second.stream?.startDate).localeCompare(datePart(first.stream?.startDate)) ||
+        compareNames(first.stream?.name, second.stream?.name);
+      if (personalStreamOrder) return personalStreamOrder;
+    }
 
     const streamIdOrder = streamKey(first.stream || {}).localeCompare(streamKey(second.stream || {}));
     if (streamIdOrder) return streamIdOrder;
 
-    const ratingOrder = Number(second.card.averageGrade ?? 0) - Number(first.card.averageGrade ?? 0);
-    return ratingOrder || compareNames(first.card.name, second.card.name);
+    // Keep streams intact. Personal active/selected-stream views put expelled teams last;
+    // inactive personal streams and "All teams" retain the combined rating order.
+    return compareTeamCards(first.card, second.card, mode === 'stream' || (mode === 'personal' && firstActive));
   });
 
   return {
@@ -78,6 +88,30 @@ export const orderTrackerTeams = (cards, streams, today) => {
     cards: entries.map(({ card, stream }) => ({
       ...card,
       _streamKey: streamKey(stream || {}),
+      _primaryStream: stream,
     })),
   };
 };
+
+export function paginateTrackerTeams(cards, streams, today, streamsPerPage, options) {
+  const groups = new Map();
+  for (const card of orderTrackerTeams(cards, streams, today, options).cards) {
+    const key = card._streamKey || 'unassigned';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(card);
+  }
+  const pages = [];
+  let current = [];
+  let count = 0;
+  for (const group of groups.values()) {
+    if (count === streamsPerPage) {
+      pages.push(current);
+      current = [];
+      count = 0;
+    }
+    current.push(...group);
+    count += 1;
+  }
+  if (current.length || !pages.length) pages.push(current);
+  return pages;
+}

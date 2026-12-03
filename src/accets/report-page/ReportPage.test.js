@@ -15,6 +15,7 @@ jest.mock('react-redux', () => ({
 }));
 
 beforeEach(() => {
+  window.history.replaceState({}, '', '/report');
   mockUseGetUserInfo.mockReturnValue({
     roles: ['SUPER_ADMIN'],
     username: "username12",
@@ -22,6 +23,36 @@ beforeEach(() => {
 });
 
 const size = 10000;
+
+describe('weekly report availability', () => {
+  beforeEach(() => {
+    fetchReports.mockResolvedValue({ ok: true, json: async () => ({ content: [] }) });
+    fetchStreams.mockResolvedValue({ ok: true, json: async () => ({ content: [] }) });
+    fetchTrackers.mockResolvedValue({ ok: true, json: async () => ({ content: [] }) });
+  });
+
+  test.each(['ADMIN', 'SUPER_ADMIN'])('offers both weekly CSV exports to %s', async role => {
+    mockUseGetUserInfo.mockReturnValue({ roles: [role], username: 'admin' });
+    render(<Router><ReportPage /></Router>);
+    const section = await screen.findByRole('region', { name: 'Еженедельные отчёты по командам' });
+    fireEvent.click(within(section).getByRole('button', { name: 'Скачать сводку' }));
+    expect(within(section).getByRole('button', { name: 'Низкий рейтинг' })).toBeEnabled();
+    expect(within(section).getByRole('button', { name: 'Пропущенные встречи' })).toBeEnabled();
+  });
+
+  test.each(['TRACKER', 'OVERLORD'])('does not expose admin exports to %s', async role => {
+    mockUseGetUserInfo.mockReturnValue({ roles: [role], username: 'user' });
+    render(<Router><ReportPage /></Router>);
+    await screen.findByText('Нет данных');
+    expect(screen.queryByRole('region', { name: 'Еженедельные отчёты по командам' })).not.toBeInTheDocument();
+  });
+
+  test('does not present organization-wide downloads as stream-filtered exports', async () => {
+    render(<Router><ReportPage embedded fixedStreamName="Поток" /></Router>);
+    await screen.findByText('Нет данных');
+    expect(screen.queryByRole('region', { name: 'Еженедельные отчёты по командам' })).not.toBeInTheDocument();
+  });
+});
 
 // Мокаем useNavigate
 const mockNavigate = jest.fn();
@@ -193,7 +224,7 @@ describe('ReportPage Component', () => {
       expect(screen.queryByText('Загрузка...')).not.toBeInTheDocument();
     });
 
-    expect(screen.getByText('Нет данных')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Не удалось загрузить отчёт');
 
     expect(console.error).toHaveBeenCalledWith(
       'Ошибка загрузки отчётов',
@@ -285,7 +316,7 @@ describe('ReportPage Component', () => {
       expect(screen.getByText('TrackMe')).toBeInTheDocument();
     });
     
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
     
     // Проверяем, что dropdown-menu появился
@@ -345,14 +376,14 @@ describe('ReportPage Component', () => {
     
     // Проверяем начальное состояние иконок
     const trackerIcons = document.querySelectorAll('.report-dropdown-icon-img');
-    expect(trackerIcons[0]).toHaveAttribute('alt', 'Открыто');
+    expect(trackerIcons[0]).toHaveAttribute('data-state', 'closed');
     
     // Открываем фильтр и проверяем изменение иконки
     const trackerFilterButton = screen.getByTestId("trackers-btn");
     fireEvent.click(trackerFilterButton);
     
     const updatedIcons = document.querySelectorAll('.report-dropdown-icon-img');
-    expect(updatedIcons[0]).toHaveAttribute('alt', 'Закрыто');
+    expect(updatedIcons[0]).toHaveAttribute('data-state', 'open');
   });
 
   test('рендерит правильное количество строк в таблице', async () => {
@@ -369,7 +400,9 @@ describe('ReportPage Component', () => {
     
     const tableRows = screen.getAllByRole('row');
     // 1 строка заголовка + 30 строк данных
-    expect(tableRows).toHaveLength(31);
+    expect(tableRows).toHaveLength(17);
+    fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+    expect(screen.getAllByRole('row')).toHaveLength(15);
   });
 
   test('фильтры содержат правильное количество элементов', async () => {
@@ -397,7 +430,7 @@ describe('ReportPage Component', () => {
     fireEvent.click(trackerFilterButton);
     
     // Открываем фильтр потоков
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
     
     await waitFor(() => {
@@ -439,24 +472,24 @@ describe('ReportPage Component', () => {
     });
     
     const trackerFilterButton = screen.getByTestId("trackers-btn");
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     
     // Проверяем начальное состояние
     const initialIcons = document.querySelectorAll('.report-dropdown-icon-img');
-    expect(initialIcons[0]).toHaveAttribute('alt', 'Открыто');
-    expect(initialIcons[1]).toHaveAttribute('alt', 'Открыто');
+    expect(initialIcons[0]).toHaveAttribute('data-state', 'closed');
+    expect(initialIcons[1]).toHaveAttribute('data-state', 'closed');
     
     // Открываем фильтр трекеров
     fireEvent.click(trackerFilterButton);
     const afterTrackerOpenIcons = document.querySelectorAll('.report-dropdown-icon-img');
-    expect(afterTrackerOpenIcons[0]).toHaveAttribute('alt', 'Закрыто');
-    expect(afterTrackerOpenIcons[1]).toHaveAttribute('alt', 'Открыто');
+    expect(afterTrackerOpenIcons[0]).toHaveAttribute('data-state', 'open');
+    expect(afterTrackerOpenIcons[1]).toHaveAttribute('data-state', 'closed');
     
     // Закрываем фильтр трекеров
     fireEvent.click(trackerFilterButton);
     const afterTrackerCloseIcons = document.querySelectorAll('.report-dropdown-icon-img');
-    expect(afterTrackerCloseIcons[0]).toHaveAttribute('alt', 'Открыто');
-    expect(afterTrackerCloseIcons[1]).toHaveAttribute('alt', 'Открыто');
+    expect(afterTrackerCloseIcons[0]).toHaveAttribute('data-state', 'closed');
+    expect(afterTrackerCloseIcons[1]).toHaveAttribute('data-state', 'closed');
   });
 
   test('показывает состояние загрузки', async () => {
@@ -575,7 +608,7 @@ describe('loadStreams and loadTrackers', () => {
     });
 
     // Open streams dropdown to verify the data appears
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
 
     const dropdownMenu = await screen.findByTestId('streams-dropdown-menu');
@@ -627,7 +660,7 @@ await waitFor(() => {
     });
 
     // Streams dropdown should only have the "—" item
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
     const dropdownMenu = await screen.findByTestId('streams-dropdown-menu');
     const items = within(dropdownMenu).getAllByRole('button');
@@ -793,7 +826,7 @@ describe('filter selection', () => {
       expect(fetchReports).toHaveBeenCalledWith({ page: 0, size: size, filters: [] });
     });
 
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
 
     const dropdownMenu = await screen.findByTestId('streams-dropdown-menu');
@@ -846,7 +879,7 @@ describe('filter selection', () => {
       </Router>
     );
 
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
     const dropdownMenu = await screen.findByTestId('streams-dropdown-menu');
     const streamItem = within(dropdownMenu).getByText('Stream A');
@@ -1068,7 +1101,7 @@ describe('handleExportExcel', () => {
     render(<Router><ReportPage defaultIsActive={false} /></Router>);
     await waitFor(() => expect(screen.getByText('TrackMe')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByText('Потоки'));
+    fireEvent.click(screen.getByRole('button', { name: /^Потоки/ }));
     const dropdown = await screen.findByTestId('streams-dropdown-menu');
     fireEvent.click(within(dropdown).getByText('Stream A'));
 
@@ -1118,7 +1151,7 @@ test("клик по названию команды вызывает navigate", 
 
   fireEvent.click(screen.getByText("Название команды очень длинное"));
 
-  expect(mockNavigate).toHaveBeenCalledWith("/teamcard/123");
+  expect(mockNavigate).toHaveBeenCalledWith("/teamcard/123", { state: { from: '/report', returnState: null } });
 });
 
 describe('Сортировка колонок таблицы', () => {
@@ -1309,13 +1342,13 @@ describe('Сортировка колонок таблицы', () => {
       expect(screen.getByText('Team A')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Название команды А→Я')).toBeInTheDocument();
+    expect(screen.getByText('Название команды')).toBeInTheDocument();
 
-    const teamHeader = screen.getByText('Название команды А→Я');
+    const teamHeader = screen.getByText('Название команды');
     fireEvent.click(teamHeader);
 
     await waitFor(() => {
-      expect(screen.getByText('Название команды Я→А')).toBeInTheDocument();
+      expect(screen.getByText('Название команды').closest('th')).toHaveAttribute('aria-sort', 'descending');
     });
   });
 
@@ -1336,18 +1369,18 @@ describe('Сортировка колонок таблицы', () => {
     const teamOrder = () => screen.getAllByRole('row').slice(1, 4)
       .map((row) => row.querySelectorAll('td')[3].textContent);
 
-    fireEvent.click(header);
+    fireEvent.click(within(header).getByRole('button'));
     expect(teamOrder()).toEqual(field === 'teamCardName'
       ? ['Team C', 'Team B', 'Team A']
       : ['Team B', 'Team C', 'Team A']);
 
-    fireEvent.click(header);
-    fireEvent.click(header);
+    fireEvent.click(within(header).getByRole('button'));
+    fireEvent.click(within(header).getByRole('button'));
     expect(teamOrder()).toEqual(['Team A', 'Team B', 'Team C']);
-    expect(header).not.toHaveClass('sorted');
+    expect(header).toHaveAttribute('aria-sort', 'none');
 
-    fireEvent.click(header);
-    expect(header).toHaveClass('sorted');
+    fireEvent.click(within(header).getByRole('button'));
+    expect(header).toHaveAttribute('aria-sort', 'descending');
   });
 
   test('отчисленные команды остаются внизу при любом направлении сортировки', async () => {
@@ -1435,10 +1468,10 @@ describe('Фильтр потоков - активные и неактивные
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Потоки')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Потоки/ })).toBeInTheDocument();
     });
 
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
 
     await waitFor(() => {
@@ -1486,10 +1519,10 @@ describe('Фильтр потоков - активные и неактивные
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Потоки')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Потоки/ })).toBeInTheDocument();
     });
 
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
 
     await waitFor(() => {
@@ -1529,10 +1562,10 @@ describe('Фильтр потоков - активные и неактивные
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Потоки')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Потоки/ })).toBeInTheDocument();
     });
 
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
 
     await waitFor(() => {
@@ -1565,10 +1598,10 @@ describe('Фильтр потоков - активные и неактивные
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Потоки')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Потоки/ })).toBeInTheDocument();
     });
 
-    const streamFilterButton = screen.getByText('Потоки');
+    const streamFilterButton = screen.getByRole('button', { name: /^Потоки/ });
     fireEvent.click(streamFilterButton);
 
     await waitFor(() => {
@@ -1686,7 +1719,7 @@ test("клик по названию потока вызывает navigate", as
 
   fireEvent.click(screen.getByText("Test Stream"));
 
-  expect(mockNavigate).toHaveBeenCalledWith("/report/stream-123");
+  expect(mockNavigate).toHaveBeenCalledWith("/report/stream-123", { state: { from: '/report', returnState: null } });
 });
 
 describe('Поиск по трекерам в фильтре', () => {

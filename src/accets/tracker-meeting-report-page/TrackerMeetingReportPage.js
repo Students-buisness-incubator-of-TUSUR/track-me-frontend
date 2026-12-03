@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import "../meeting-report-page/MeetingReportPage.css";
+import { getPrimaryRole } from '../../utils/user-role';
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { returnTarget, useTeamEntryState } from '../../utils/team-navigation';
+import "../report-page/ReportPage.css";
 
-import IconOpen from "../meeting-report-page/icon-open.png";
-import IconClose from "../meeting-report-page/icon-close.png";
+import { ChevronIcon, SortIcon } from "../app-shell/ControlIcons";
 import {
   fetchMyTrackerMeetingReport,
   fetchMyTrackerMeetingReportExcel,
@@ -12,6 +13,7 @@ import {
 import { useGetUserInfo } from "../../services/util";
 import { initialMeetingReportSort, nextMeetingReportSort } from "../../services/meetingReportSort";
 import { passiveTeamsLast } from "../../services/passiveTeamsLast";
+import { readAllPages } from '../../services/read-all-pages';
 import Header from "../header/header";
 
 const COMBINED_STATUS_OPTIONS = {
@@ -61,9 +63,12 @@ function getStatusInfo(item) {
 }
 
 export default function TrackerMeetingReportPage() {
+  const teamNavigation = useTeamEntryState();
   const navigate = useNavigate();
   const user = useGetUserInfo();
-  const userRole = user?.roles?.[0] || "";
+  const userRole = getPrimaryRole(user?.roles);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestRef = useRef(0);
 
   const [reports, setReports] = useState([]);
   const [availableTeams, setAvailableTeams] = useState([]);
@@ -71,15 +76,24 @@ export default function TrackerMeetingReportPage() {
   const [teamStreams, setTeamStreams] = useState(new Map());
   const [teamsLoading, setTeamsLoading] = useState(true);
   const [streamsError, setStreamsError] = useState(false);
-  const [includeInactiveStreams, setIncludeInactiveStreams] = useState(false);
+  const [includeInactiveStreams, setIncludeInactiveStreams] = useState(searchParams.get('inactive') === '1');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [openMenu, setOpenMenu] = useState({ stream: false, team: false, status: false });
-  const [filters, setFilters] = useState({ stream: null, team: null, status: null });
+  const [filters, setFilters] = useState(() => ({
+    stream: searchParams.get('stream') ? { id: searchParams.get('stream') } : null,
+    team: searchParams.get('team'),
+    status: COMBINED_STATUS_OPTIONS[searchParams.get('status')] ? searchParams.get('status') : null,
+  }));
+  const [query, setQuery] = useState(searchParams.get('q') || '');
+  const [displayLimit, setDisplayLimit] = useState(16);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [sortConfig, setSortConfig] = useState(initialMeetingReportSort);
 
   const apiFilters = useMemo(() => {
     const result = [];
+    if (query.trim()) result.push({ fieldName: 'teamName', type: 'LIKE', value: query.trim() });
 
     if (filters.team) {
       result.push({ fieldName: "teamName", type: "EQ", value: filters.team });
@@ -98,7 +112,7 @@ export default function TrackerMeetingReportPage() {
     }
 
     return result;
-  }, [filters]);
+  }, [filters, query]);
 
   const effectiveSortParams = useMemo(() => [
     `teamName,${sortConfig.teamNameDir}`,
@@ -114,26 +128,22 @@ export default function TrackerMeetingReportPage() {
   }), [reports, teamStreams, filters.stream, includeInactiveStreams, streams]);
 
   const loadReports = useCallback(async () => {
+    const request = ++requestRef.current;
     setLoading(true);
     setError("");
 
     try {
-      const response = await fetchMyTrackerMeetingReport({
+      const content = await readAllPages(page => fetchMyTrackerMeetingReport({
         filters: apiFilters,
         streamId: filters.stream?.id,
         includeInactiveStreams,
-        page: 0,
+        page,
         size: 10000,
         sort: effectiveSortParams,
-      });
-
-      if (!response.ok) {
-        throw new Error(`Ошибка HTTP: ${response.status}`);
-      }
-
-      const data = await response.json();
-      const content = data.content || [];
+      }));
+      if (request !== requestRef.current) return;
       setReports(passiveTeamsLast(content));
+      setDisplayLimit(16);
       setAvailableTeams((previousTeams) => [...new Map([
         ...previousTeams,
         ...content.filter((item) => item.teamId && item.teamName).map((item) => ({
@@ -144,10 +154,11 @@ export default function TrackerMeetingReportPage() {
         .sort((a, b) => a.name.localeCompare(b.name, "ru", { numeric: true })));
     } catch (requestError) {
       console.error(requestError);
+      if (request !== requestRef.current) return;
       setError("Не удалось загрузить отчёт. Попробуйте обновить страницу.");
       setReports([]);
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   }, [apiFilters, effectiveSortParams, filters.stream, includeInactiveStreams]);
 
@@ -190,12 +201,25 @@ export default function TrackerMeetingReportPage() {
     return () => { cancelled = true; };
   }, []);
 
-  const updateFilter = (key, value) => {
-    setFilters((previous) => ({
-      ...previous,
+  function syncUrl(nextFilters, nextInactive = includeInactiveStreams) {
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      for (const [key, value] of Object.entries({ stream: nextFilters.stream?.id, team: nextFilters.team, status: nextFilters.status, inactive: nextInactive ? '1' : '' })) {
+        if (value) next.set(key, value); else next.delete(key);
+      }
+      return next;
+    }, { replace: true });
+  }
+
+  const updateFilter = (key, value, nextInactive = includeInactiveStreams) => {
+    const next = {
+      ...filters,
       [key]: value,
       ...(key === "stream" ? { team: null } : {}),
-    }));
+    };
+    setFilters(next);
+    syncUrl(next, nextInactive);
+    setDisplayLimit(16);
     if (key === "stream") setAvailableTeams([]);
     setOpenMenu({ stream: false, team: false, status: false });
   };
@@ -214,6 +238,9 @@ export default function TrackerMeetingReportPage() {
   };
 
   const handleExportExcel = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportError('');
     try {
       const response = await fetchMyTrackerMeetingReportExcel({
         filters: apiFilters,
@@ -234,7 +261,9 @@ export default function TrackerMeetingReportPage() {
       URL.revokeObjectURL(url);
     } catch (requestError) {
       console.error(requestError);
-      setError("Не удалось выгрузить отчёт. Попробуйте ещё раз.");
+      setExportError("Не удалось выгрузить отчёт. Попробуйте ещё раз.");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -248,14 +277,14 @@ export default function TrackerMeetingReportPage() {
     }
 
     if (error) {
-      return <tr><td colSpan="6">{error}</td></tr>;
+      return <tr><td colSpan="6"><div className="mrep-table-state" role="alert"><p>{error}</p><button type="button" className="mrep-btn-export" onClick={loadReports}>Повторить</button></div></td></tr>;
     }
 
     if (visibleReports.length === 0) {
       return <tr><td colSpan="6">Нет данных</td></tr>;
     }
 
-    return visibleReports.map((item, index) => {
+    return visibleReports.slice(0, displayLimit).map((item, index) => {
       const isFirstInGroup = index === 0 || visibleReports[index - 1].teamName !== item.teamName;
       const isLastInGroup = index === visibleReports.length - 1 || visibleReports[index + 1].teamName !== item.teamName;
       const isNotHappened = item.status === "COMPLETED_AS_NOT_HAPPENED";
@@ -269,28 +298,38 @@ export default function TrackerMeetingReportPage() {
 
       return (
         <tr key={`${item.teamId}-${item.startDate}`} className={rowClassName}>
-          <td className="mrep-cell-left">{index + 1}</td>
-          <td
+          <td data-label="№" className="mrep-cell-left">{index + 1}</td>
+          <td data-label="Команда"
             style={{ cursor: "pointer", color: "#843AEB", textDecoration: "underline" }}
-            onClick={() => navigate(`/teamcard/${item.teamId}`)}
+            onClick={() => navigate(`/teamcard/${item.teamId}`, { state: teamNavigation })}
           >
             {item.teamName}{item.passive ? " (отчислена)" : ""}
           </td>
-          <td>{item.startDate ? new Date(item.startDate).toLocaleDateString("ru-RU") : "—"}</td>
-          <td className="mrep-text-wrap">{showTasks ? item.tasksNextMeeting || "—" : "—"}</td>
-          <td className="mrep-text-wrap">{showTasks ? item.tasksCurrentMeeting || "—" : "—"}</td>
-          <td className={`${statusClassName} mrep-cell-right`}>{statusText}</td>
+          <td data-label="Дата встречи">{item.startDate ? new Date(item.startDate).toLocaleDateString("ru-RU") : "—"}</td>
+          <td data-label="Выполнение задач / инфо по команде" className="mrep-text-wrap">{showTasks ? item.tasksNextMeeting || "—" : "—"}</td>
+          <td data-label="Задачи к следующей встрече" className="mrep-text-wrap">{showTasks ? item.tasksCurrentMeeting || "—" : "—"}</td>
+          <td data-label="Статус встречи" className="mrep-cell-right"><span className={`mrep-status ${statusClassName}`}>{statusText}</span></td>
         </tr>
       );
     });
   };
 
   return (
-    <div className="mrep-page">
+    <div className="mrep-page mrep-page--tracker">
       <Header userRole={userRole} />
       <main className="mrep-main">
+        <div className="mrep-page-heading"><div><h1>Отчёт по встречам</h1><p>Ваши встречи: что проведено и что запланировано</p></div>
+          <button className="mrep-btn-export" onClick={handleExportExcel} disabled={exporting}>{exporting ? 'Выгружаем…' : 'Выгрузить отчёт'}</button>
+        </div>
+        {exportError && <div className="mrep-feedback" role="alert">{exportError}<button type="button" onClick={handleExportExcel}>Повторить</button></div>}
         <div className="mrep-header">
-          <button className="mrep-btn-back" onClick={() => navigate(-1)}>← Назад</button>
+          <button className="mrep-btn-back" onClick={() => navigate(returnTarget(teamNavigation.returnState, '/my-meetings'), { state: teamNavigation.returnState?.returnState })}>← Назад</button>
+          <label className="mrep-team-search"><span className="mrep-sr-only">Поиск по команде</span><input type="search" value={query} placeholder="Поиск по команде" onChange={event => {
+            const value = event.target.value;
+            setQuery(value);
+            setDisplayLimit(16);
+            setSearchParams(previous => { const next = new URLSearchParams(previous); if (value) next.set('q', value); else next.delete('q'); return next; }, { replace: true });
+          }} /></label>
           <div className="mrep-filters-container">
             <label className="mrep-inactive-toggle">
               <input
@@ -300,13 +339,13 @@ export default function TrackerMeetingReportPage() {
                   const showInactive = event.target.checked;
                   setIncludeInactiveStreams(showInactive);
                   if (!showInactive && filters.stream && !isStreamActive(filters.stream)) {
-                    updateFilter("stream", null);
-                  }
+                    updateFilter("stream", null, showInactive);
+                  } else syncUrl(filters, showInactive);
                 }}
               />
               <span>Показывать неактивные</span>
             </label>
-            <Dropdown label={filters.stream?.name || "Потоки"} isOpen={openMenu.stream} onToggle={() => toggleMenu("stream")}>
+            <Dropdown label={filters.stream?.name || streams.find(stream => String(stream.id) === String(filters.stream?.id))?.name || "Потоки"} isOpen={openMenu.stream} onToggle={() => toggleMenu("stream")}>
               <button className="mrep-dropdown-item" onClick={() => updateFilter("stream", null)}>— Все —</button>
               {streamsError && <span className="mrep-dropdown-item">Не удалось загрузить потоки</span>}
               {streams.map((stream) => (
@@ -315,7 +354,7 @@ export default function TrackerMeetingReportPage() {
                   className="mrep-dropdown-item mrep-stream-option"
                   onClick={() => {
                     if (!isStreamActive(stream)) setIncludeInactiveStreams(true);
-                    updateFilter("stream", stream);
+                    updateFilter("stream", stream, !isStreamActive(stream) || includeInactiveStreams);
                   }}
                 >
                   {isStreamActive(stream) && <span className="mrep-active-stream-dot" aria-hidden="true" />}
@@ -346,10 +385,15 @@ export default function TrackerMeetingReportPage() {
               ))}
             </Dropdown>
           </div>
-          <button className="mrep-btn-export" onClick={handleExportExcel}>Выгрузить отчёт</button>
         </div>
 
+        {!loading && !teamsLoading && !error && !streamsError && <div className="mrep-stat-grid" aria-label="Показатели встреч">
+          <article><span>Состоялись</span><strong>{visibleReports.filter(item => ['COMPLETED', 'FINALLY_COMPLETED'].includes(item.status)).length}</strong></article>
+          <article><span>Не состоялись</span><strong>{visibleReports.filter(item => item.status === 'COMPLETED_AS_NOT_HAPPENED').length}</strong></article>
+          <article><span>Запланированы</span><strong>{visibleReports.filter(item => item.status === 'SCHEDULED').length}</strong></article>
+        </div>}
         <div className="mrep-table-container">
+          <h2>Встречи <span>{visibleReports.length}</span></h2>
           <table className="mrep-table">
             <thead>
               <tr>
@@ -363,6 +407,8 @@ export default function TrackerMeetingReportPage() {
             </thead>
             <tbody>{renderTableContent()}</tbody>
           </table>
+          {!loading && !teamsLoading && !error && !streamsError && visibleReports.length > 0 && <div className="mrep-pagination"><span>Показаны {Math.min(displayLimit, visibleReports.length)} из {visibleReports.length}</span>
+            {displayLimit < visibleReports.length && <button type="button" onClick={() => setDisplayLimit(value => value + 16)}>Показать ещё</button>}</div>}
         </div>
       </main>
     </div>
@@ -372,9 +418,9 @@ export default function TrackerMeetingReportPage() {
 function Dropdown({ label, isOpen, onToggle, children }) {
   return (
     <div className="mrep-dropdown">
-      <button className={`mrep-dropdown-btn ${isOpen ? "open" : ""}`} onClick={onToggle}>
+      <button className={`mrep-dropdown-btn ${isOpen ? "open" : ""}`} aria-expanded={isOpen} onClick={onToggle}>
         {label}
-        <img src={isOpen ? IconClose : IconOpen} alt="" className="mrep-dropdown-arrow" />
+        <ChevronIcon expanded={isOpen} className="mrep-dropdown-arrow" />
       </button>
       {isOpen && <div className="mrep-dropdown-menu"><div className="mrep-dropdown-menu-inner">{children}</div></div>}
     </div>
@@ -383,17 +429,11 @@ function Dropdown({ label, isOpen, onToggle, children }) {
 
 function SortableHeader({ title, dir, currentSort, field, onSort }) {
   const isActive = currentSort ? currentSort.field === field : true;
-  let icon;
-
-  if (currentSort) {
-    icon = currentSort.direction === "asc" ? "↑" : "↓";
-  } else {
-    icon = dir === "asc" ? "А→Я" : "Я→А";
-  }
+  const direction = isActive ? (currentSort?.direction || dir) : null;
 
   return (
-    <th onClick={onSort} className="mrep-th-sortable">
-      {title} <span className={isActive ? "mrep-icon-active" : "mrep-icon-inactive"}>{isActive ? icon : "↕"}</span>
+    <th aria-sort={isActive ? (currentSort?.direction || dir) === 'asc' ? 'ascending' : 'descending' : 'none'} className="mrep-th-sortable">
+      <button type="button" className="mrep-sort-button" onClick={onSort}><span>{title}</span><SortIcon direction={direction} /></button>
     </th>
   );
 }

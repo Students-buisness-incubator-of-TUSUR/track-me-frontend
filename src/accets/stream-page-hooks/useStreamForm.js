@@ -1,8 +1,12 @@
 const { useCallback, useEffect, useRef, useState, useMemo } = require('react');
 const { getCsrfConfigForFetch } = require('../../utils/csrf-utils');
 const { getBackendUri } = require('../../utils/runtime-env');
-const useStreamForm = (streamId = null, navigate = () => {}) => {
+const useStreamForm = (streamId = null, navigate = () => {}, openStreamDetails = false) => {
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const savedStreamRef = useRef(null);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [showCheckboxes2, setShowCheckboxes2] = useState(false);
@@ -74,6 +78,7 @@ const formatDate = (dateStr) => {
     if (!response.ok) throw new Error('Network error');
     const result = await response.json();
     setName(result.name);
+    setDescription(result.description || '');
     setStartDate(formatDate(result.startDate));
     setEndDate(formatDate(result.endDate));
     setTrackStartDate(result.trackStartDate ? formatDate(result.trackStartDate) : '');
@@ -186,8 +191,8 @@ useEffect(() => {
   const handleImageUpload = (e) => {
     const file = e.target.files[0];
     if (file) {
-      if (!file.type.match('image.*')) {
-        setError('Пожалуйста, выберите файл изображения (JPEG, PNG, GIF)');
+      if (!['image/jpeg', 'image/png'].includes(file.type)) {
+        setError('Пожалуйста, выберите файл изображения (JPEG, PNG)');
         return;
       }
       if (file.size > MAX_IMAGE_SIZE_BYTES) {
@@ -271,8 +276,11 @@ if (meetingsCount === 'custom' && (Number(customMeetingsCount) < 1 || Number(cus
 };
 
   const handleSubmit = async (isEditMode = false) => {
+  if (savingRef.current) return;
   setError('');
   if (!validateForm()) return;
+  savingRef.current = true;
+  setSaving(true);
 
   const finalMeetingsCount = meetingsCount === 'custom' ? Number(customMeetingsCount) : Number(meetingsCount);
 
@@ -283,14 +291,15 @@ const requestData = {
   trackStartDate: trackStartDate,
   meetingsCount: finalMeetingsCount,
   ntiMarketIds: selectedCheckboxes,
-  description: 'useless описание',
+  description,
 };
 
   try {
-    const url = isEditMode
-      ? `${backendHost}/api/v1/admin/stream/${streamId}`
+    const savedId = isEditMode ? streamId : savedStreamRef.current?.id;
+    const url = savedId != null
+      ? `${backendHost}/api/v1/admin/stream/${savedId}`
       : `${backendHost}/api/v1/admin/stream`;
-    const method = isEditMode ? 'PATCH' : 'POST';
+    const method = savedId != null ? 'PATCH' : 'POST';
 
     const response = await fetch(url, {
       method,
@@ -300,12 +309,13 @@ const requestData = {
     });
     if (!response.ok) throw new Error('Network error');
     const streamResult = await response.json();
+    savedStreamRef.current = { ...streamResult, id: savedId ?? streamResult.id };
 
     if (imageFile) {
       const formData = new FormData();
       formData.append('file', imageFile);
       const imageResponse = await fetch(
-        `${backendHost}/api/v1/streams/${isEditMode ? streamId : streamResult.id}/image`,
+        `${backendHost}/api/v1/streams/${savedStreamRef.current.id}/image`,
         {
           method: 'POST',
           headers: { ...getCsrfConfigForFetch() },
@@ -314,7 +324,7 @@ const requestData = {
         }
       );
       if (!imageResponse.ok) throw new Error('Image upload failed');
-    } else if (!isEditMode) {
+    } else if (!isEditMode && !openStreamDetails) {
       const defaultImageResponse = await fetch('rabbit.png');
       if (!defaultImageResponse.ok) throw new Error('Default image fetch failed');
       const defaultImageBlob = await defaultImageResponse.blob();
@@ -333,23 +343,28 @@ const requestData = {
     }
 
     alert(isEditMode ? 'Поток успешно обновлен!' : 'Поток успешно создан!');
-    console.log(streamResult)
     localStorage.setItem("streamName", streamResult.name)
-    localStorage.setItem("streamId", streamResult.id)
+    localStorage.setItem("streamId", savedStreamRef.current.id)
     localStorage.setItem("streamSDate", streamResult.startDate)
     localStorage.setItem("streamEDate", streamResult.endDate)
-    navigate(`/team-cards`);
+    navigate(openStreamDetails ? `/streams/${encodeURIComponent(savedStreamRef.current.id)}` : '/team-cards');
   } catch (error) {
     setError(
-      isEditMode
+      openStreamDetails && !isEditMode && savedStreamRef.current
+        ? 'Поток уже создан, но сохранение данных или обложки не завершено. Повторная попытка обновит этот поток.'
+        : isEditMode
         ? 'Не удалось обновить поток или загрузить изображение.'
         : 'Не удалось создать поток или загрузить изображение.'
     );
+  } finally {
+    savingRef.current = false;
+    setSaving(false);
   }
 };
 
   return {
   name,
+  saving,
   startDate,
   endDate,
   trackStartDate,

@@ -32,7 +32,7 @@ const CheckBox = ({
 
     return (
         <div className={`check-box_container ${className}`} ref={wrapperRef}>
-            <button
+            <button type="button"
                 className={`check-box_button ${isOpen ? "check-box_button--opened" : ""}`}
                 onClick={() => setIsOpen((prev) => !prev)}
             >

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { ChevronIcon } from '../app-shell/ControlIcons';
 // import './create-stream-page.css';
 import './CustomSelect.css';
 
@@ -45,9 +46,11 @@ const CustomSelect = ({
   }, []);
 
   return (
-    <div className="custom-select_select-cont" ref={selectRef}>
+    <div className="custom-select_select-cont" ref={selectRef} onKeyDown={event => {
+      if (event.key === 'Escape') { event.stopPropagation(); setIsOpen(false); selectRef.current?.querySelector('button')?.focus(); }
+    }}>
       {!showCustomInput ? (
-        <div
+        <button type="button"
           className={ `custom-select_select ${isOpen ? 'custom-select_remove-above-border-radius' : '' }` }
           onClick={toggleDropdown}
           onKeyDown={(e) => {
@@ -57,14 +60,15 @@ const CustomSelect = ({
             }
           }}
           tabIndex={0}
-          role="button"
           aria-label="Выбрать количество встреч"
+          aria-expanded={isOpen}
+          aria-haspopup="listbox"
         >
           <span>
             {value === '' ? 'Выберите количество' : value === 'custom' ? 'Свое значение' : value}
           </span>
-          <div className="custom-select_select-arrow"></div>
-        </div>
+          <ChevronIcon expanded={isOpen} />
+        </button>
       ) : (
         <input
           type="number"
@@ -75,10 +79,11 @@ const CustomSelect = ({
           max="100"
           autoFocus
           placeholder="Введите число"
+          aria-label="Своё количество встреч"
         />
       )}
       {isOpen && !showCustomInput && (
-        <div className="custom-select_select-dropdown">
+        <div className="custom-select_select-dropdown" role="listbox" aria-label="Количество встреч">
           <div
   className="custom-select_select-option"
   onClick={() => handleOptionClick('')}

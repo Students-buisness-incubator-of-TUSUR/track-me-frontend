@@ -1,3 +1,9 @@
+export const toLocalDateTimeInput = (value) => {
+  const date = new Date(value);
+  const pad = number => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
 export const getMonday = (date) => {
   const d = new Date(date);
   const day = d.getDay(); // 0 = воскресенье, 1 = понедельник, ..., 6 = суббота
@@ -5,7 +11,7 @@ export const getMonday = (date) => {
   const monday = new Date(d);
   monday.setDate(diff);
   monday.setHours(0, 0, 0, 0);
-  return monday.toISOString().split('T')[0]; // возвращаем строку YYYY-MM-DD
+  return toLocalDateTimeInput(monday).slice(0, 10);
 };
 
 export const getMeetingsByWeek = (meetings) => {

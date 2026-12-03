@@ -1,109 +1,79 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { BrowserRouter } from 'react-router-dom';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom';
 import Header from './header';
 import { logoutSession } from '../../services/logout-session';
-jest.mock('../../services/logout-session', () => ({ logoutSession: jest.fn().mockResolvedValue() }));
-import { adminRoleName, superadminRoleName, trackerRoleName } from '../../services/constants';
 
-// Mock constants
-jest.mock('../../services/constants', () => ({
-    adminRoleName: 'ADMIN',
-    superadminRoleName: 'SUPER_ADMIN',
-    trackerRoleName: 'TRACKER',
-    backendURL: 'http://localhost:3000',
-}));
+jest.mock('../../services/logout-session', () => ({ logoutSession: jest.fn() }));
 
-// Mock window.dispatchEvent
-global.dispatchEvent = jest.fn();
+beforeEach(() => { jest.clearAllMocks(); });
 
-describe('Header', () => {
-    const renderWithRouter = ({ userRole = '' } = {}) => {
-        return render(
-            <BrowserRouter>
-                <Header userRole={userRole} />
-            </BrowserRouter>
-        );
-    };
+function renderHeader(userRole = 'TRACKER') {
+  return render(<MemoryRouter initialEntries={['/my-meetings']}><Header userRole={userRole} /></MemoryRouter>);
+}
 
-    it('renders logo and TrackMe text', () => {
-        renderWithRouter();
-        expect(screen.getByAltText('logo')).toBeInTheDocument();
-        expect(screen.getByText('TrackMe')).toBeInTheDocument();
-    });
+test.each([
+  ['TRACKER', ['Мои встречи', 'Мои команды', 'Отчёт']],
+  ['ADMIN', ['Потоки', 'Команды', 'Пользователи', 'Отчёты']],
+  ['ROLE_SUPER_ADMIN', ['Потоки', 'Команды', 'Пользователи', 'Отчёты']],
+  ['OVERLORD', ['Организации']],
+])('provides the journey for %s', (role, labels) => {
+  renderHeader(role);
+  const nav = within(screen.getByRole('navigation', { name: 'Основные разделы' }));
+  expect(nav.getAllByRole('link').map(link => link.textContent)).toEqual(labels);
+});
 
-    it('shows "Все команды" link for all users', () => {
-        renderWithRouter();
-        expect(screen.getByTestId('everyone-link')).toBeInTheDocument();
-        expect(screen.getByText('Все команды')).toBeInTheDocument();
-    });
+test('does not show role-specific navigation for an unknown role', () => {
+  renderHeader('');
+  expect(within(screen.getByRole('navigation')).queryAllByRole('link')).toHaveLength(0);
+});
 
-    it('shows tracker links', () => {
-        renderWithRouter({ userRole: trackerRoleName });
-        expect(screen.queryByTestId('superadmin-link')).not.toBeInTheDocument();
-        expect(screen.queryByTestId('admin-link')).not.toBeInTheDocument();
-    });
+test('closes the profile menu with Escape and restores focus', () => {
+  renderHeader();
+  const toggle = screen.getByRole('button', { name: 'Открыть меню профиля' });
+  fireEvent.click(toggle);
+  expect(screen.getByRole('button', { name: 'Выйти' })).toBeInTheDocument();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(toggle).toHaveFocus();
+});
 
-    it('shows admin links', () => {
-        renderWithRouter({ userRole: adminRoleName });
-        expect(screen.queryByTestId('superadmin-link')).not.toBeInTheDocument();
-        expect(screen.getByTestId('admin-link')).toBeInTheDocument();
-    });
+test('closes mobile navigation after selecting a section', () => {
+  renderHeader();
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть меню' }));
+  const mobile = screen.getByRole('navigation', { name: 'Мобильное меню' });
+  fireEvent.click(within(mobile).getByRole('link', { name: 'Мои команды' }));
+  expect(screen.queryByRole('navigation', { name: 'Мобильное меню' })).not.toBeInTheDocument();
+});
 
-    it('shows superadmin links', () => {
-        renderWithRouter({ userRole: superadminRoleName });
-        expect(screen.getByTestId('superadmin-link')).toBeInTheDocument();
-        expect(screen.getByTestId('admin-link')).toBeInTheDocument();
-    });
+test('closes the profile menu on an outside pointer action', () => {
+  renderHeader();
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть меню профиля' }));
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole('button', { name: 'Выйти' })).not.toBeInTheDocument();
+});
 
-    it('toggles profile menu on account button click', () => {
-        renderWithRouter();
-        const accountBtn = screen.getByTestId('personal-acc-btn');
+test('dispatches feedback from the mobile menu', () => {
+  const dispatch = jest.spyOn(window, 'dispatchEvent');
+  renderHeader();
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть меню' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Обратная связь' }));
+  expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'open-feedback' }));
+  dispatch.mockRestore();
+});
 
-        expect(screen.queryByTestId('profile-dropdown')).not.toBeInTheDocument();
-
-        fireEvent.click(accountBtn);
-        expect(screen.getByTestId('profile-dropdown')).toBeInTheDocument();
-
-        fireEvent.click(accountBtn);
-        expect(screen.queryByTestId('profile-dropdown')).not.toBeInTheDocument();
-    });
-
-    it('submits logout without following the GET link', () => {
-        // Setup localStorage
-        localStorage.setItem('user', 'test');
-        localStorage.setItem('userRole', 'test');
-
-        renderWithRouter();
-        fireEvent.click(screen.getByTestId('personal-acc-btn'));
-        fireEvent.click(screen.getByTestId('profile-logout-btn'));
-
-        expect(logoutSession).toHaveBeenCalled();
-        expect(screen.getByTestId('profile-logout-btn').tagName).toBe('A');
-    });
-
-    it('toggles mobile hamburger menu', () => {
-        renderWithRouter();
-        const hamburgerBtn = screen.getByTestId('hamburger-btn');
-
-        expect(screen.queryByTestId('hamburger-dropdown')).not.toBeInTheDocument();
-
-        fireEvent.click(hamburgerBtn);
-        expect(screen.getByTestId('hamburger-dropdown')).toBeInTheDocument();
-
-        fireEvent.click(hamburgerBtn);
-        expect(screen.queryByTestId('hamburger-dropdown')).not.toBeInTheDocument();
-    });
-
-    it('dispatches open-feedback event on feedback click', () => {
-        renderWithRouter();
-        fireEvent.click(screen.getByTestId('hamburger-btn')); // Open menu first
-        const feedbackBtn = screen.getAllByText('Обратная связь')[0];
-
-        fireEvent.click(feedbackBtn);
-
-        expect(global.dispatchEvent).toHaveBeenCalledWith(expect.any(Event));
-    });
+test('prevents duplicate logout requests and allows retry after failure', async () => {
+  let reject;
+  logoutSession.mockImplementationOnce(() => new Promise((resolve, fail) => { reject = fail; }));
+  renderHeader();
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть меню профиля' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
+  expect(screen.getByRole('button', { name: 'Выходим…' })).toBeDisabled();
+  reject(new Error('offline'));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Не удалось выйти'));
+  logoutSession.mockResolvedValueOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
+  expect(logoutSession).toHaveBeenCalledTimes(2);
 });
 
 

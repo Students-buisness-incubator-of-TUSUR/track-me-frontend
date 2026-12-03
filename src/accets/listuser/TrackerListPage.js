@@ -1,5 +1,7 @@
+import { getPrimaryRole } from '../../utils/user-role';
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
+import { useTeamEntryState } from '../../utils/team-navigation';
 import { useTrackerList } from "../hooks/useTrackerList";
 import "./TrackerList.css";
 import trueIcon from "./true.png";
@@ -12,6 +14,7 @@ import { useGetUserInfo } from "../../services/util";
 import { isValidUsername } from "../../utils/validation";
 
 function TrackerListPage({ endpoint }) {
+  const teamNavigation = useTeamEntryState();
   const {
     trackers,
     error,
@@ -52,7 +55,7 @@ function TrackerListPage({ endpoint }) {
 
   const user = useGetUserInfo();
   useEffect(() => {
-    setUserRole(user.roles[0]);
+    setUserRole(getPrimaryRole(user?.roles));
   }, [user]);
 
   // Safe action wrapper with username validation
@@ -120,6 +123,7 @@ function TrackerListPage({ endpoint }) {
                 <li key={team.id} style={{ textAlign: 'center' }}>
                   <Link
                     to={`/teamcard/${team.id}`}
+                    state={teamNavigation}
                     className="tracker-team-hyperlink"
                   >
                     {team.name}

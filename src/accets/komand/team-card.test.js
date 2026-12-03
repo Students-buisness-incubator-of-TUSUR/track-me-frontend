@@ -8,8 +8,9 @@ import {
   act,
 } from "@testing-library/react";
 import '@testing-library/jest-dom';
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { createMemoryRouter, RouterProvider, MemoryRouter, Route, Routes } from "react-router-dom";
 import TeamCard from "./team-card";
+import { teamEntryState, teamReturnTarget } from '../../utils/team-navigation';
 
 const renderWithRouter = (ui, { route = "/team-card/1", state = {} } = {}) => {
   window.history.pushState(state, "", route);
@@ -23,10 +24,14 @@ const renderWithRouter = (ui, { route = "/team-card/1", state = {} } = {}) => {
 };
 
 const mockNavigate = jest.fn();
+let mockRealNavigation = false;
 
 jest.mock("react-router-dom", () => ({
   ...jest.requireActual("react-router-dom"),
-  useNavigate: () => mockNavigate,
+  useNavigate: () => {
+    const navigate = jest.requireActual('react-router-dom').useNavigate();
+    return mockRealNavigation ? navigate : mockNavigate;
+  },
 }));
 
 jest.mock("../meeting-card/MeetingCreate.js", () =>
@@ -117,6 +122,7 @@ const mockValidateMeetingDateChange = jest.fn(() => ({
 }));
 
 jest.mock("../../utils/date-utils", () => ({
+  ...jest.requireActual("../../utils/date-utils"),
   validateMeetingDateChange: (...args) => mockValidateMeetingDateChange(...args),
 }));
 
@@ -270,6 +276,7 @@ function renderTeamCard({
   search = "",
   locationState = {},
   fetchOverrides = {},
+  dataRouter = false,
 } = {}) {
   mockUseGetUserInfo.mockReturnValue({ roles: [role], username: "tracker1" });
   mockFetchTrackers.mockResolvedValue({
@@ -277,6 +284,15 @@ function renderTeamCard({
     json: () => Promise.resolve({ content: fetchOverrides.trackers || TRACKERS }),
   });
   global.fetch = buildFetch(fetchOverrides);
+
+  if (dataRouter) {
+    const router = createMemoryRouter([
+      { path: '/teamcard/:id', element: <TeamCard /> },
+      { path: '/teamcard/:id/edit', element: <TeamCard /> },
+      { path: '*', element: <div data-testid="return-source" /> },
+    ], { initialEntries: [{ pathname: `/teamcard/${cardId}`, search, state: locationState }] });
+    return { ...render(<RouterProvider router={router} />), router };
+  }
 
   return render(
     <MemoryRouter
@@ -295,8 +311,12 @@ function renderTeamCard({
 
 async function waitForLoad() {
   await waitFor(() => {
-    expect(screen.getByTestId("inputbox-name")).toHaveValue("Команда Икс");
-    expect(screen.getByText("Поток Альфа")).toBeInTheDocument();
+    if (screen.queryByRole('heading', { level: 1, name: 'Редактирование команды' })) {
+      expect(screen.getByTestId('inputbox-name')).toHaveValue('Команда Икс');
+    } else {
+      expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
+      expect(screen.getByText("Поток Альфа")).toBeInTheDocument();
+    }
   });
 }
 
@@ -307,8 +327,57 @@ async function enterEditMode() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRealNavigation = false;
   window.confirm = jest.fn(() => true);
   mockValidateMeetingDateChange.mockReturnValue({ isValid: true, errorMessage: "" });
+});
+
+describe('team return context', () => {
+  it('preserves filtered source through a real detail/edit/breadcrumb/detail/close history', async () => {
+    mockRealNavigation = true;
+    const from = '/all-team-cards?username=anna&page=2&status=OK';
+    const { router } = renderTeamCard({ dataRouter: true, locationState: { from, page: 2, returnState: { from: '/profile/anna' } } });
+    await enterEditMode();
+    fireEvent.click(screen.getByRole('link', { name: 'Команда Икс' }));
+    await waitForLoad();
+    fireEvent.click(screen.getByRole('button', { name: 'Назад к командам' }));
+    await screen.findByTestId('return-source');
+    expect(router.state.location.pathname + router.state.location.search).toBe(from);
+    expect(router.state.location.state).toMatchObject({ from: '/profile/anna', restoredPage: 2 });
+  });
+
+  it.each(['/all-team-cards?username=anna&page=2&status=OK', '/profile/anna', '/streams/s1?tab=teams', '/report?stream=s1&page=3', '/team-cards?stream=s1#teams', '/meeting/m1?teamId=42', '/tracker-report?status=OK'])('closes to the exact source %s', async from => {
+    mockRealNavigation = true;
+    const { router } = renderTeamCard({ dataRouter: true, locationState: { from, page: 2, returnState: { tab: 'teams', source: 'profile' } } });
+    await waitForLoad();
+    fireEvent.click(screen.getByRole('button', { name: 'Назад к командам' }));
+    await screen.findByTestId('return-source');
+    expect(router.state.location.pathname + router.state.location.search + router.state.location.hash).toBe(from);
+    expect(router.state.location.state).toEqual({ tab: 'teams', source: 'profile', restoredPage: 2 });
+  });
+
+  it('accepts legacy stream returnTo and restores its warning state', async () => {
+    renderTeamCard({ locationState: { returnTo: '/edit-stream/s1', showTeamsWarning: true } });
+    await waitForLoad();
+    fireEvent.click(screen.getByRole('button', { name: 'Назад к командам' }));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/edit-stream/s1', { state: { showTeamsWarning: true, restoredPage: 0 } });
+  });
+
+  it('keeps the original source through report navigation', async () => {
+    const state = { from: '/all-team-cards?username=anna&page=2', page: 2 };
+    renderTeamCard({ locationState: state });
+    await waitForLoad();
+    await screen.findByText('Встреча 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть встречу 1' }));
+    expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/meeting/'), { state: { teamReturnContext: state, teamPath: '/team-cards/42' } });
+  });
+
+  it('uses safe role defaults for direct URLs instead of external or missing history', () => {
+    expect(teamReturnTarget(null, 'TRACKER')).toBe('/team-cards');
+    expect(teamReturnTarget({}, 'ADMIN')).toBe('/all-team-cards');
+    for (const from of ['https://outside.test', '//outside.test', '/\\outside.test']) expect(teamReturnTarget({ from }, 'ADMIN')).toBe('/all-team-cards');
+    expect(teamEntryState({ pathname: '/profile/anna', search: '?tab=teams', hash: '#list', state: { page: 3 } })).toEqual({ from: '/profile/anna?tab=teams#list', returnState: { page: 3 } });
+  });
 });
 
 afterEach(() => {
@@ -316,6 +385,78 @@ afterEach(() => {
 });
 
 // ========== ОРИГИНАЛЬНЫЕ ТЕСТЫ ==========
+describe("Team detail redesign", () => {
+  it('protects an edited draft when navigating back from the real edit route', async () => {
+    mockRealNavigation = true;
+    const { router } = renderTeamCard({ dataRouter: true });
+    await enterEditMode();
+    expect(router.state.location.pathname).toBe('/teamcard/42/edit');
+    const name = screen.getByTestId('inputbox-name');
+    fireEvent.change(name, { target: { value: 'Несохранённая команда' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    expect(await screen.findByRole('dialog', { name: 'Сохранить изменения?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Остаться на странице' }));
+    expect(name).toHaveValue('Несохранённая команда');
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Уйти без сохранения' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/teamcard/42'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
+    expect(global.fetch.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(false);
+  });
+  it('opens a separate edit screen without the meetings list and preserves cancellation', async () => {
+    renderTeamCard();
+    await enterEditMode();
+    expect(screen.getByRole('heading', { level: 1, name: 'Редактирование команды' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Открыть встречу 1' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Запланировать' })).not.toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenCalledWith('/team-cards/42/edit', expect.any(Object));
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/team-cards/42', expect.any(Object));
+    expect(global.fetch.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(false);
+  });
+  it("summarizes real completed meetings and does not invent an overdue-report status", async () => {
+    renderTeamCard({ fetchOverrides: { meetings: [
+      { ...MEETINGS[0], teamStatus: 'WITH_ISSUES' },
+      { ...MEETINGS[1], teamStatus: 'OK' },
+      MEETINGS[2],
+    ] } });
+    await waitForLoad();
+    const summary = screen.getByRole('region', { name: 'Сводка команды' });
+    expect(await within(summary).findByText('1 из 5')).toBeInTheDocument();
+    expect(within(summary).getByText('Есть проблемы')).toBeInTheDocument();
+    expect(screen.queryByText('Ждёт отчёта')).not.toBeInTheDocument();
+  });
+
+  it("opens a meeting from its explicit action without editing the date", async () => {
+    renderTeamCard();
+    await waitForLoad();
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть встречу 1' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/meeting/m1?teamId=42&username=tracker1', expect.objectContaining({ state: expect.objectContaining({ teamReturnContext: {} }) }));
+    expect(screen.queryByDisplayValue('2024-03-01T10:00')).not.toBeInTheDocument();
+  });
+
+  it("shows an empty-meetings state and keeps the scheduling action usable", async () => {
+    renderTeamCard({ fetchOverrides: { meetings: [] } });
+    await waitForLoad();
+    expect(screen.getByText('Встреч пока нет. Запланируйте первую встречу команды.')).toBeInTheDocument();
+    expect(await screen.findByText('0 из 5')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Запланировать' }));
+    expect(screen.getByTestId('meeting-create')).toBeInTheDocument();
+  });
+
+  it("links to the real HTTP(S) meeting room", async () => {
+    renderTeamCard();
+    await waitForLoad();
+    expect(screen.getByRole('link', { name: /Комната для встреч/ })).toHaveAttribute('href', TEAM_CARD.meetingRoomLink);
+  });
+
+  it("does not expose an unsafe meeting-room protocol as a link", async () => {
+    renderTeamCard({ fetchOverrides: { teamCard: { ...TEAM_CARD, meetingRoomLink: 'javascript:alert(1)' } } });
+    await waitForLoad();
+    expect(screen.queryByRole('link', { name: /Комната для встреч/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("Initial render", () => {
   it("renders the Header with correct role", async () => {
     renderTeamCard({ role: "TRACKER" });
@@ -326,13 +467,14 @@ describe("Initial render", () => {
   it("renders team name after data loads", async () => {
     renderTeamCard();
     await waitForLoad();
-    expect(screen.getByTestId("inputbox-name")).toHaveValue("Команда Икс");
+    expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
+    expect(screen.queryByTestId('inputbox-name')).not.toBeInTheDocument();
   });
 
   it("renders team description after data loads", async () => {
     renderTeamCard();
     await waitForLoad();
-    expect(screen.getByTestId("textbox-description")).toHaveValue("Описание команды");
+    expect(screen.getByText("Описание команды")).toBeInTheDocument();
   });
 
   it("renders average grade formatted in Russian locale", async () => {
@@ -390,14 +532,14 @@ describe("Initial render", () => {
     renderTeamCard();
     await waitForLoad();
     await waitFor(() =>
-      expect(screen.getByDisplayValue("Аэронет")).toBeInTheDocument()
+      expect(screen.getByText("Аэронет")).toBeInTheDocument()
     );
   });
 
   it("renders TRL level in view mode", async () => {
     renderTeamCard();
     await waitForLoad();
-    expect(screen.getByDisplayValue("3-5")).toBeInTheDocument();
+    expect(screen.getByText("TRL 3-5")).toBeInTheDocument();
   });
 });
 
@@ -775,7 +917,7 @@ describe("Save (handleSave)", () => {
       },
     });
     await waitFor(() =>
-      expect(screen.getByTestId("inputbox-name")).toHaveValue("")
+      expect(screen.getByRole('heading', { level: 1, name: 'Карточка команды' })).toBeInTheDocument()
     );
     fireEvent.click(screen.getByRole("button", { name: /редактировать/i }));
     fireEvent.click(screen.getByRole("button", { name: /сохранить/i }));
@@ -999,6 +1141,7 @@ describe("Deactivate team card", () => {
     window.confirm = jest.fn(() => false);
     renderTeamCard({ role: "ADMIN" });
     await enterEditMode();
+    mockNavigate.mockClear();
     fireEvent.click(screen.getByRole("button", { name: /деактивировать/i }));
     await act(async () => { });
     const deleteCall = global.fetch.mock.calls.find(
@@ -1016,12 +1159,18 @@ describe("Deactivate team card", () => {
     await enterEditMode();
     fireEvent.click(screen.getByRole("button", { name: /деактивировать/i }));
     await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith("/custom-path")
+      expect(mockNavigate).toHaveBeenCalledWith("/custom-path", { state: { restoredPage: 0 } })
     );
   });
 });
 
 describe("Close button navigation", () => {
+  it('returns to the original list page and filters instead of the first page', async () => {
+    renderTeamCard({ role: 'ADMIN', locationState: { from: '/all-team-cards?page=2&status=OK', page: 2 } });
+    await waitForLoad();
+    fireEvent.click(screen.getByRole('button', { name: 'Назад к командам' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/all-team-cards?page=2&status=OK', { state: { restoredPage: 2 } });
+  });
   it("navigates to /team-cards with restoredPage when close button is clicked", async () => {
     renderTeamCard();
     await waitForLoad();
@@ -1042,11 +1191,11 @@ describe("Meeting navigation", () => {
     const meetingBtn = screen.getByText("Встреча 1").closest("button");
     fireEvent.click(meetingBtn);
     expect(mockNavigate).toHaveBeenCalledWith(
-      expect.stringContaining("/meeting/m1")
+      expect.stringContaining("/meeting/m1"), expect.objectContaining({ state: expect.any(Object) })
     );
   });
 
-  it("saves changes before navigating to meeting when there are unsaved changes", async () => {
+  it("saves changes on the separate edit page before returning to the team", async () => {
     renderTeamCard({ role: "TRACKER" });
     await waitForLoad();
     
@@ -1058,14 +1207,9 @@ describe("Meeting navigation", () => {
     const nameInput = screen.getByTestId("inputbox-name");
     fireEvent.change(nameInput, { target: { value: "Updated Team Name" } });
     
-    const meetingBtn = screen.getByText("Встреча 1").closest("button");
-    fireEvent.click(meetingBtn);
-    
-    await waitFor(() => {
-      expect(mockNavigate).toHaveBeenCalledWith(
-        expect.stringContaining("/meeting/m1")
-      );
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/team-cards/42', expect.objectContaining({ replace: true })));
+    expect(global.fetch.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(true);
   });
 
   it("does not show warning when no unsaved changes and in view mode", async () => {
@@ -1076,7 +1220,7 @@ describe("Meeting navigation", () => {
     fireEvent.click(meetingBtn);
     
     expect(mockNavigate).toHaveBeenCalledWith(
-      expect.stringContaining("/meeting/m1")
+      expect.stringContaining("/meeting/m1"), expect.objectContaining({ state: expect.any(Object) })
     );
     expect(screen.queryByText("Сохранить изменения?")).not.toBeInTheDocument();
   });
@@ -1268,14 +1412,9 @@ describe("hasUnsavedChanges ntiMarketIds comparison", () => {
     const checkboxes = document.querySelectorAll('input[type="checkbox"]');
     fireEvent.click(checkboxes[0]);
     await act(async () => {});
-    const meetingBtn = screen.getByText("Встреча 1").closest("button");
-    fireEvent.click(meetingBtn);
-    await waitFor(() => {
-      const patchCalls = global.fetch.mock.calls.filter(
-        ([, opts]) => opts && opts.method === "PATCH" && opts.body
-      );
-      expect(patchCalls.length).toBeGreaterThan(0);
-    });
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
   });
 
   it("returns false when ntiMarketIds are same after sort", async () => {
@@ -1293,8 +1432,9 @@ describe("hasUnsavedChanges ntiMarketIds comparison", () => {
       },
     });
     await enterEditMode();
-    const meetingBtn = screen.getByText("Встреча 1").closest("button");
-    fireEvent.click(meetingBtn);
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(false);
     await act(async () => {});
     const patchCalls = global.fetch.mock.calls.filter(
       ([, opts]) => opts && opts.method === "PATCH" && opts.body
@@ -1468,7 +1608,7 @@ describe("stream selection from teamData", () => {
       },
     });
     await waitForLoad();
-    expect(screen.getByTestId("inputbox-name")).toHaveValue("Команда Икс");
+    expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
   });
 });
 
@@ -1571,7 +1711,7 @@ describe("handleSave validation", () => {
       fetchOverrides: { teamCard: { ...TEAM_CARD, name: "" } },
     });
     await waitFor(() => expect(screen.getByTestId("header")).toBeInTheDocument());
-    expect(screen.getByTestId("inputbox-name")).toHaveValue("");
+    expect(screen.getByRole('heading', { level: 1, name: 'Карточка команды' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /редактировать/i }));
     fireEvent.click(screen.getByRole("button", { name: /сохранить/i }));
     await act(async () => {});
@@ -1622,7 +1762,7 @@ describe('Visibility and popstate handlers', () => {
     });
     
     await waitFor(() => {
-      expect(screen.getByTestId('inputbox-name')).toHaveValue('Команда Икс');
+      expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
     });
   });
 
@@ -1635,7 +1775,7 @@ describe('Visibility and popstate handlers', () => {
     });
     
     await waitFor(() => {
-      expect(screen.getByTestId('inputbox-name')).toHaveValue('Команда Икс');
+      expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
     });
   });
 });
@@ -2185,9 +2325,7 @@ describe('Final exact line coverage', () => {
   test('covers trackerFullName in InputBox', async () => {
     renderTeamCard({ role: 'TRACKER' });
     await waitForLoad();
-    const trackerInput = screen.getByTestId('inputbox-username');
-    expect(trackerInput).toBeInTheDocument();
-    expect(trackerInput).toHaveValue('Test FullName');
+    expect(await screen.findByText('Test FullName')).toBeInTheDocument();
   });
 
   test('covers e.stopPropagation in delete modal', async () => {
@@ -2569,7 +2707,7 @@ describe('Passive team (expelled) UI', () => {
       fetchOverrides: { teamCard: { ...TEAM_CARD, passive: true } },
     });
     await waitFor(() => {
-      expect(screen.getByTestId('inputbox-name')).toHaveValue('Команда Икс');
+      expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
     });
     const badge = screen.getByText('Отчислена');
     expect(badge).toBeInTheDocument();
@@ -2582,7 +2720,7 @@ describe('Passive team (expelled) UI', () => {
       fetchOverrides: { teamCard: { ...TEAM_CARD, passive: true } },
     });
     await waitFor(() => {
-      expect(screen.getByTestId('inputbox-name')).toHaveValue('Команда Икс');
+      expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
     });
     const badge = screen.getByText('Отчислена');
     expect(badge).toBeInTheDocument();
@@ -2598,7 +2736,7 @@ describe('Passive team (expelled) UI', () => {
       fetchOverrides: { teamCard: { ...TEAM_CARD, passive: true } },
     });
     await waitFor(() => {
-      expect(screen.getByTestId('inputbox-name')).toHaveValue('Команда Икс');
+      expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
     });
     expect(screen.getByText('Отчислена')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /редактировать/i })).toBeInTheDocument();
@@ -2607,7 +2745,7 @@ describe('Passive team (expelled) UI', () => {
   it('does not show badge for active team', async () => {
     renderTeamCard({ role: 'TRACKER' });
     await waitFor(() => {
-      expect(screen.getByTestId('inputbox-name')).toHaveValue('Команда Икс');
+      expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
     });
     expect(screen.queryByText('Отчислена')).not.toBeInTheDocument();
   });
@@ -2671,7 +2809,7 @@ describe('Passive team (expelled) UI', () => {
       fetchOverrides: { teamCard: { ...TEAM_CARD, passive: true } },
     });
     await waitFor(() => {
-      expect(screen.getByTestId('inputbox-name')).toHaveValue('Команда Икс');
+      expect(screen.getByRole('heading', { level: 1, name: 'Команда Икс' })).toBeInTheDocument();
     });
     const scheduleBtn = screen.getByRole('button', { name: /запланировать/i });
     fireEvent.click(scheduleBtn);

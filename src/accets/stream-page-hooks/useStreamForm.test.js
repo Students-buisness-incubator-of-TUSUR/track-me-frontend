@@ -105,7 +105,7 @@ it('не должен устанавливать изображение, есл�
     result.current.handleImageUpload({ target: { files: [mockFile] } });
   });
 
-  expect(result.current.error).toBe('Пожалуйста, выберите файл изображения (JPEG, PNG, GIF)');
+  expect(result.current.error).toBe('Пожалуйста, выберите файл изображения (JPEG, PNG)');
 });
 
 
@@ -387,7 +387,7 @@ describe('useStreamForm', () => {
       result.current.handleImageUpload({ target: { files: [mockFile] } });
     });
 
-    expect(result.current.error).toBe('Пожалуйста, выберите файл изображения (JPEG, PNG, GIF)');
+    expect(result.current.error).toBe('Пожалуйста, выберите файл изображения (JPEG, PNG)');
   });
 
   it('валидирует форму корректно', () => {

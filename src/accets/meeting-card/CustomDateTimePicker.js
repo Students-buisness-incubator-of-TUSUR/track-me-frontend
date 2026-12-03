@@ -1,3 +1,4 @@
+import SelectBox from '../select-box/select-box';
 // CustomDateTimePicker.jsx
 import React, { useState, useRef, useEffect } from 'react';
 import './CustomDateTimePicker.css';
@@ -8,7 +9,7 @@ export const formatTimeToInput = (time) => {
     return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 };
 
-const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled }) => {
+const CustomDateTimePicker = ({ value, onChange = () => {}, min, max, disabled, inline = false, isDateDisabled }) => {
     const getDefaultTime = () => {
     const now = new Date();
 
@@ -22,7 +23,8 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
 };
     const [showPicker, setShowPicker] = useState(false);
     const [selectedDate, setSelectedDate] = useState(value ? value.split('T')[0] : '');
-    const [selectedTime, setSelectedTime] = useState(getDefaultTime());
+    const [displayMonth, setDisplayMonth] = useState(() => (value || new Date().toISOString()).slice(0, 7));
+    const [selectedTime, setSelectedTime] = useState(() => value?.includes('T') ? formatTimeToInput(value.split('T')[1].slice(0, 5)) : getDefaultTime());
     const pickerRef = useRef(null);
 
     // Функция для правильного форматирования даты в YYYY-MM-DD
@@ -40,8 +42,10 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
 
     useEffect(() => {
     if (value) {
-        const [datePart] = value.split('T');
+        const [datePart, timePart] = value.split('T');
         setSelectedDate(datePart);
+        setDisplayMonth(datePart.slice(0, 7));
+        if (timePart) setSelectedTime(formatTimeToInput(timePart.slice(0, 5)));
     }
 }, [value]);
 
@@ -73,7 +77,9 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
     };
 
     const handleDayClick = (dateString) => {
+        if (isDateDisabled?.(dateString)) return;
         setSelectedDate(dateString);
+        setDisplayMonth(dateString.slice(0, 7));
         onChange(`${dateString}T${selectedTime || '12:00'}`);
     };
 
@@ -97,9 +103,9 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
 
     // Генерация дней месяца для календаря
     const generateCalendarDays = () => {
-        if (!selectedDate) return [];
+        if (!displayMonth) return [];
         
-        const [year, month] = selectedDate.split('-').map(Number);
+        const [year, month] = displayMonth.split('-').map(Number);
         const dateMonth = month - 1; // JS месяцы 0-11
         
         // Первый день месяца
@@ -141,6 +147,7 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
                 const maxDate = max.split('T')[0];
                 if (dateString > maxDate) isDisabled = true;
             }
+            if (disabled || isDateDisabled?.(dateString)) isDisabled = true;
             
             days.push({
                 date: i,
@@ -155,8 +162,8 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
     };
 
     const getMonthName = () => {
-        if (!selectedDate) return '';
-        const [year, month] = selectedDate.split('-').map(Number);
+        if (!displayMonth) return '';
+        const [year, month] = displayMonth.split('-').map(Number);
         const date = new Date(year, month - 1, 1);
         return date.toLocaleDateString('ru-RU', {
             month: 'long',
@@ -165,11 +172,11 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
     };
 
     const navigateMonth = (direction) => {
-        if (!selectedDate) return;
+        if (!displayMonth) return;
         
-        const [year, month] = selectedDate.split('-').map(Number);
+        const [year, month] = displayMonth.split('-').map(Number);
         const newDate = new Date(year, month - 1 + direction, 1);
-        setSelectedDate(getLocalDateString(newDate));
+        setDisplayMonth(getLocalDateString(newDate).slice(0, 7));
     };
 
     const getDayNames = () => {
@@ -189,8 +196,8 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
     };
 
     return (
-        <div className={`custom-datetime-wrapper ${showPicker ? 'open' : ''}`} ref={pickerRef}>
-            <div 
+        <div className={`custom-datetime-wrapper ${showPicker ? 'open' : ''}${inline ? ' custom-datetime-inline' : ''}`} ref={pickerRef}>
+            {!inline && <div
     className={`custom-datetime-display ${disabled ? 'disabled' : ''}`}
     onClick={() => !disabled && setShowPicker(!showPicker)}
     onKeyDown={(e) => {
@@ -209,9 +216,9 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
     <span className="custom-datetime-icon">
         {showPicker ? '▲' : '▼'}
     </span>
-</div>
+</div>}
             
-            {showPicker && !disabled && (
+            {(inline || (showPicker && !disabled)) && (
                 <div className="custom-datetime-picker">
                     <div className="picker-header">
                         <button 
@@ -229,13 +236,13 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
                         >
                             ›
                         </button>
-                        <button 
+                        {!inline && <button
                             className="close-button" 
                             onClick={() => setShowPicker(false)}
                             aria-label="Закрыть"
                         >
                             ×
-                        </button>
+                        </button>}
                     </div>
                     
                     <div className="calendar-grid">
@@ -268,6 +275,7 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
     role="button"
     aria-label={`${day.date} ${getMonthName()} ${day.isSelected ? ', выбрано' : ''} ${day.isToday ? ', сегодня' : ''} ${day.isDisabled ? ', недоступно' : ''}`}
     aria-disabled={day.isDisabled}
+    aria-pressed={day.isSelected}
     title={day.isDisabled ? 'Дата недоступна' : `Выбрать ${day.date}`}
 >
     <span className="day-number">{day.date}</span>
@@ -281,8 +289,9 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
                     <div className="time-selector">
                         <span className="time-label">Выберите время</span>
                         <div className="time-picker">
-                            <select
+                            <SelectBox
                                 aria-label="Час"
+                                disabled={disabled}
                                 value={selectedTime.split(':')[0]}
                                 onChange={(e) => handleHourChange(e.target.value)}
                                 className="time-select"
@@ -291,23 +300,24 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
                                     const hourValue = String(hour).padStart(2, '0');
                                     return <option key={hourValue} value={hourValue}>{hourValue}</option>;
                                 })}
-                            </select>
+                            </SelectBox>
                             <span className="time-separator">:</span>
-                            <select
+                            <SelectBox
                                 aria-label="Минуты"
+                                disabled={disabled}
                                 value={selectedTime.split(':')[1]}
                                 onChange={(e) => handleMinuteChange(e.target.value)}
                                 className="time-select"
                             >
-                                {['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'].map((minute) => (
+                                {Array.from({ length: 60 }, (_, minute) => String(minute).padStart(2, '0')).map((minute) => (
                                     <option key={minute} value={minute}>{minute}</option>
                                 ))}
-                            </select>
+                            </SelectBox>
                         </div>
                     </div>
 
                     {/* Быстрый выбор дат */}
-                    <div className="quick-actions">
+                    {!inline && <div className="quick-actions">
                         <button 
                             className="quick-button"
                             onClick={() => {
@@ -324,7 +334,7 @@ const CustomDateTimePicker = ({ value,  onChange = () => {}, min, max, disabled 
                         >
                             Завтра
                         </button>
-                    </div>
+                    </div>}
                 </div>
             )}
         </div>

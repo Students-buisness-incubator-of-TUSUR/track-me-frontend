@@ -1,4 +1,6 @@
+import { getPrimaryRole } from '../../utils/user-role';
 import {useCallback, useEffect, useState} from 'react';
+import usePaginationScroll from '../hooks/usePaginationScroll';
 import {Link} from "react-router-dom";
 import axios from 'axios';
 import './stream-page.css';
@@ -31,6 +33,7 @@ export default function Stream() {
     // eslint-disable-next-line
     const [filters, setFilters] = useState([]); // Состояние для фильтров
     const [page, setpage] = useState(0);
+    const [loadedPage, setLoadedPage] = useState(null);
     const [selectedYears, setSelectedYears] = useState(new Set()); // Выбранные годы (Set)
     const [selectedMarkets, setSelectedMarkets] = useState(new Set()); // Выбранные рынки (Set)
     const [selectedTRLs, setSelectedTRLs] = useState(new Set()); // Выбранные TRL (Set)
@@ -41,7 +44,7 @@ export default function Stream() {
     const numberOfCheckboxes = year - 2015;
 const [userRole, setUserRole] = useState('');
     // Убираем использование и проверку токена
-    const fetchData = useCallback(async (filters = {filters: []}) => {
+    const fetchData = useCallback(async (filters = {filters: []}, signal) => {
         setLoading(true);
         setError(null);
         try {
@@ -54,14 +57,17 @@ const [userRole, setUserRole] = useState('');
                         "Content-Type": "application/json",
                         ...getCsrfConfig().headers
                     },
-                    withCredentials: true
+                    withCredentials: true,
+                    signal,
                 }
             );
+            if (signal?.aborted) return;
             setData(response.data);
+            setLoadedPage(page);
         } catch (error) {
-            setError(error.message);
+            if (!signal?.aborted) setError(error.message);
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) setLoading(false);
         }
     }, [backendHost, page]);
 
@@ -156,7 +162,7 @@ const [userRole, setUserRole] = useState('');
     }, [backendHost]);
     const user = useGetUserInfo();
     useEffect(() => {
-        setUserRole(user.roles[0]);
+        setUserRole(getPrimaryRole(user?.roles));
     }, [user]);
 
 
@@ -256,7 +262,6 @@ const [userRole, setUserRole] = useState('');
         setAllCards([]);
         setAllCardsLoaded(false);
         setpage(0);
-        fetchData();
     };
 
     const handleSearch = (e) => {
@@ -282,6 +287,7 @@ const [userRole, setUserRole] = useState('');
     const totalPagesToUse = normalizedSearchQuery
         ? Math.max(1, Math.ceil(filteredCards.length / 6))
         : (data.page?.totalPages || 1);
+    const listStart = usePaginationScroll(page, !loading && !error && loadedPage === page && (!normalizedSearchQuery || allCardsLoaded));
 
     const handleYearCheckboxChange = (id, label) => {
         setCheckedYears(prev => {
@@ -362,15 +368,13 @@ const [userRole, setUserRole] = useState('');
         setFilters({
             filters: newFilters,
         }); // Обновляем состояние фильтров
-        fetchData({
-            filters: newFilters,
-        }); // Выполняем запрос с новыми фильтрами
     };
 
     useEffect(() => {
-        handleApplyFilters()
-        // eslint-disable-next-line
-    }, [fetchData]);
+        const controller = new AbortController();
+        fetchData({ filters: currentFilters }, controller.signal);
+        return () => controller.abort();
+    }, [fetchData, currentFilters]);
 
 
     const visibleCards = normalizedSearchQuery
@@ -435,7 +439,7 @@ const [userRole, setUserRole] = useState('');
     return (
         <div className="Stream">
             <Header userRole={userRole}></Header>
-            <div className="Stream-header-bottom-cont">
+            <div className="Stream-header-bottom-cont tm-pagination-start" ref={listStart}>
                 <div className="Stream-search-cont">
                     <button onClick={handleClick} className="Stream-settings-pic"></button>
                     <div className="Stream-search-contcont">
@@ -600,32 +604,32 @@ const [userRole, setUserRole] = useState('');
                 <div className="Stream-footer-butts">
                     <div className="Stream-footer-p-butt-1">
                         {0 < page && (
-                            <button onClick={handleShowFirst}
+                            <button onClick={handleShowFirst} aria-label="Первая страница"
                                     className="Stream-footer-button-1"></button>
                         )}
                     </div>
                     <div className="Stream-footer-p-butts">
                         {1 < page && (
-                            <button onClick={handleShowEvenPrevious}
+                            <button onClick={handleShowEvenPrevious} aria-label={`Страница ${page - 1}`}
                                     className="Stream-footer-button-2"></button>
                         )}
                         {0 < page && (
-                            <button onClick={handleShowPrevious}
+                            <button onClick={handleShowPrevious} aria-label={`Страница ${page}`}
                                     className="Stream-footer-button-2"></button>
                         )}
-                        <button className="Stream-footer-button-3"></button>
+                        <button className="Stream-footer-button-3" aria-label={`Текущая страница ${page + 1}`} aria-current="page"></button>
                         {totalPagesToUse > (page + 1) && (
-                            <button onClick={handleShowMore}
+                            <button onClick={handleShowMore} aria-label={`Страница ${page + 2}`}
                                     className="Stream-footer-button-4"></button>
                         )}
                         {totalPagesToUse > (page + 2) && (
-                            <button onClick={handleShowEvenMore}
+                            <button onClick={handleShowEvenMore} aria-label={`Страница ${page + 3}`}
                                     className="Stream-footer-button-4"></button>
                         )}
                     </div>
                     <div className="Stream-footer-p-butt-5">
                         {totalPagesToUse > (page + 1) && (
-                            <button onClick={handleShowLast}
+                            <button onClick={handleShowLast} aria-label="Последняя страница"
                                     className="Stream-footer-button-5"></button>
                         )}
                     </div>

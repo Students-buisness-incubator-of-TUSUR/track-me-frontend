@@ -1,6 +1,13 @@
 const { useCallback, useEffect, useRef, useState, useMemo } = require('react');
 const { getCsrfConfigForFetch } = require('../../utils/csrf-utils');
 const { getBackendUri } = require('../../utils/runtime-env');
+const getMeetingsCountError = (meetingsCount, customMeetingsCount) => {
+  if (meetingsCount !== 'custom') return null;
+  if (!customMeetingsCount) return 'Пожалуйста, заполните количество встреч.';
+  const count = Number(customMeetingsCount);
+  return count < 1 || count > 100 ? 'Количество встреч должно быть от 1 до 100.' : null;
+};
+
 const getTrackingStagesError = (stages, startDate, endDate) => {
   const sortedStages = [...stages].sort((a, b) => a.startDate.localeCompare(b.startDate));
   if (sortedStages.some(stage => !stage.startDate || !stage.endDate
@@ -290,15 +297,11 @@ const deleteStream = async () => {
     setError(stagesError);
     return false;
   }
-  if (meetingsCount === 'custom' && !customMeetingsCount) {
-  setError('Пожалуйста, заполните количество встреч.');
-  return false;
-}
-
-if (meetingsCount === 'custom' && (Number(customMeetingsCount) < 1 || Number(customMeetingsCount) > 100)) {
-  setError('Количество встреч должно быть от 1 до 100.');
-  return false;
-}
+  const meetingsCountError = getMeetingsCountError(meetingsCount, customMeetingsCount);
+  if (meetingsCountError) {
+    setError(meetingsCountError);
+    return false;
+  }
   return true;
 };
 

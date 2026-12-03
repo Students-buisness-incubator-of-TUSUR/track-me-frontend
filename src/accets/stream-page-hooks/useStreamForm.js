@@ -1,6 +1,18 @@
 const { useCallback, useEffect, useRef, useState, useMemo } = require('react');
 const { getCsrfConfigForFetch } = require('../../utils/csrf-utils');
 const { getBackendUri } = require('../../utils/runtime-env');
+const getTrackingStagesError = (stages, startDate, endDate) => {
+  const sortedStages = [...stages].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  if (sortedStages.some(stage => !stage.startDate || !stage.endDate
+    || stage.startDate < startDate || stage.endDate > endDate || stage.startDate > stage.endDate)) {
+    return 'Даты этапа трекинга должны быть в пределах периода потока.';
+  }
+  if (sortedStages.some((stage, index) => index > 0 && stage.startDate <= sortedStages[index - 1].endDate)) {
+    return 'Этапы трекинга не должны пересекаться.';
+  }
+  return null;
+};
+
 const useStreamForm = (streamId = null, navigate = () => {}) => {
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -273,17 +285,12 @@ const deleteStream = async () => {
     setError('Дата начала трекшен-митинга должна быть между датой начала и конца потока.');
     return false;
   }
-  const sortedStages = [...(trackingStages ?? [])].sort((a, b) => a.startDate.localeCompare(b.startDate));
-  if (sortedStages.some(stage => !stage.startDate || !stage.endDate
-    || stage.startDate < startDate || stage.endDate > endDate || stage.startDate > stage.endDate)) {
-    setError('Даты этапа трекинга должны быть в пределах периода потока.');
+  const stagesError = getTrackingStagesError(trackingStages ?? [], startDate, endDate);
+  if (stagesError) {
+    setError(stagesError);
     return false;
   }
-  if (sortedStages.some((stage, index) => index > 0 && stage.startDate <= sortedStages[index - 1].endDate)) {
-    setError('Этапы трекинга не должны пересекаться.');
-    return false;
-  }
-  if (!meetingsCount || (meetingsCount === 'custom' && !customMeetingsCount)) {
+  if (meetingsCount === 'custom' && !customMeetingsCount) {
   setError('Пожалуйста, заполните количество встреч.');
   return false;
 }

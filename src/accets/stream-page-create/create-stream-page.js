@@ -207,11 +207,11 @@ export default function CreateStream() {
               <legend>Период потока</legend>
               <div className="create-stream_dates">
                 <label>
-                  Начало
+                  <span>Начало</span>
                   <input type="date" name="startDate" value={startDate} onChange={handleStartDateChange} />
                 </label>
                 <label>
-                  Окончание
+                  <span>Окончание</span>
                   <input type="date" name="endDate" value={endDate} onChange={handleEndDateChange} />
                 </label>
               </div>
@@ -221,7 +221,7 @@ export default function CreateStream() {
               {trackingStages === null && (
                 <div className="create-stream_dates">
                   <label>
-                    Дата начала трекшен-митинга
+                    <span>Дата начала трекшен-митинга</span>
                     <input type="date" value={trackStartDate} onChange={handleTrackStartDateChange} />
                   </label>
                 </div>
@@ -231,12 +231,12 @@ export default function CreateStream() {
                   <legend>Этап {index + 1}</legend>
                   <div className="create-stream_dates">
                     <label>
-                      Начало этапа
+                      <span>Начало этапа</span>
                       <input type="date" min={startDate} max={endDate} value={stage.startDate}
                         onChange={event => updateTrackingStage(stage.id, 'startDate', event.target.value)} />
                     </label>
                     <label>
-                      Окончание этапа
+                      <span>Окончание этапа</span>
                       <input type="date" min={stage.startDate || startDate} max={endDate} value={stage.endDate}
                         onChange={event => updateTrackingStage(stage.id, 'endDate', event.target.value)} />
                     </label>

@@ -1331,3 +1331,105 @@ describe('deleteStream', () => {
     );
   });
 });
+
+
+describe('Tracking stages', () => {
+  const first = { startDate: '2027-10-01', endDate: '2027-10-28' };
+  const second = { startDate: '2027-12-01', endDate: '2027-12-28' };
+
+  async function fillForm(result) {
+    await act(async () => {
+      result.current.handleNameChange({ target: { value: 'Пилотный поток' } });
+      result.current.handleStartDateChange({ target: { value: first.startDate } });
+      result.current.handleEndDateChange({ target: { value: second.endDate } });
+      result.current.handleMeetingsCountChange({ target: { value: '5' } });
+      result.current.handleCheckboxChange(1);
+    });
+  }
+
+  function addStage(result, { startDate, endDate }) {
+    act(() => result.current.addTrackingStage());
+    const { id } = result.current.trackingStages.at(-1);
+    act(() => {
+      result.current.updateTrackingStage(id, 'startDate', startDate);
+      result.current.updateTrackingStage(id, 'endDate', endDate);
+    });
+    return id;
+  }
+
+  it.each([
+    ['без этапов', []],
+    ['с перерывом между этапами', [first, second]],
+  ])('отправляет поток %s', async (_label, stages) => {
+    global.fetch.mockImplementation(async (_url, options) => {
+      if (options?.method === 'POST') {
+        return { ok: true, json: async () => ({ id: 1 }) };
+      }
+      return { ok: true, json: async () => [], blob: async () => new Blob() };
+    });
+    const { result } = renderHook(() => useStreamForm());
+    await fillForm(result);
+    stages.forEach(stage => addStage(result, stage));
+
+    await act(async () => result.current.handleSubmit());
+
+    const request = global.fetch.mock.calls.find(([url, options]) =>
+      url.endsWith('/admin/stream') && options?.method === 'POST'
+    );
+    expect(JSON.parse(request[1].body).trackingStages).toEqual(stages);
+    expect(result.current.error).toBe('');
+  });
+
+  it.each([
+    { startDate: '', endDate: '2027-10-03' },
+    { startDate: '2027-10-01', endDate: '' },
+    { startDate: '2027-09-30', endDate: '2027-10-03' },
+    { startDate: '2027-12-01', endDate: '2027-12-29' },
+    { startDate: '2027-12-02', endDate: '2027-12-01' },
+  ])('отклоняет некорректный этап %j', async stage => {
+    const { result } = renderHook(() => useStreamForm());
+    await fillForm(result);
+    addStage(result, stage);
+    global.fetch.mockClear();
+
+    await act(async () => result.current.handleSubmit());
+
+    expect(result.current.error).toBe('Даты этапа трекинга должны быть в пределах периода потока.');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('проверяет пересечение этапов и позволяет удалить лишний этап', async () => {
+    const { result } = renderHook(() => useStreamForm());
+    await fillForm(result);
+    addStage(result, first);
+    const overlap = addStage(result, { startDate: first.endDate, endDate: second.endDate });
+
+    await act(async () => result.current.handleSubmit());
+
+    expect(result.current.error).toBe('Этапы трекинга не должны пересекаться.');
+    act(() => result.current.removeTrackingStage(overlap));
+    expect(result.current.trackingStages).toEqual([expect.objectContaining(first)]);
+  });
+
+  it('загружает сохранённые этапы для редактирования', async () => {
+    global.fetch
+      .mockResolvedValueOnce({ ok: true, json: async () => [] })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          name: 'Пилотный поток',
+          startDate: first.startDate,
+          endDate: second.endDate,
+          meetingsCount: 5,
+          trackingStages: [first, second],
+        }),
+      })
+      .mockResolvedValueOnce({ ok: false });
+    const { result } = renderHook(() => useStreamForm('stream-id'));
+
+    await waitFor(() => expect(result.current.trackingStages).toEqual([
+      { id: 0, ...first },
+      { id: 1, ...second },
+    ]));
+  });
+});

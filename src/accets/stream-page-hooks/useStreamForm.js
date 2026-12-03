@@ -1,6 +1,25 @@
 const { useCallback, useEffect, useRef, useState, useMemo } = require('react');
 const { getCsrfConfigForFetch } = require('../../utils/csrf-utils');
 const { getBackendUri } = require('../../utils/runtime-env');
+const getMeetingsCountError = (meetingsCount, customMeetingsCount) => {
+  if (meetingsCount !== 'custom') return null;
+  if (!customMeetingsCount) return 'Пожалуйста, заполните количество встреч.';
+  const count = Number(customMeetingsCount);
+  return count < 1 || count > 100 ? 'Количество встреч должно быть от 1 до 100.' : null;
+};
+
+const getTrackingStagesError = (stages, startDate, endDate) => {
+  const sortedStages = [...stages].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  if (sortedStages.some(stage => !stage.startDate || !stage.endDate
+    || stage.startDate < startDate || stage.endDate > endDate || stage.startDate > stage.endDate)) {
+    return 'Даты этапа трекинга должны быть в пределах периода потока.';
+  }
+  if (sortedStages.some((stage, index) => index > 0 && stage.startDate <= sortedStages[index - 1].endDate)) {
+    return 'Этапы трекинга не должны пересекаться.';
+  }
+  return null;
+};
+
 const useStreamForm = (streamId = null, navigate = () => {}) => {
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -15,6 +34,21 @@ const useStreamForm = (streamId = null, navigate = () => {}) => {
   const checkboxesRef = useRef(null);
   const errorRef = useRef(null);
   const [trackStartDate, setTrackStartDate] = useState('');
+  const [trackingStages, setTrackingStages] = useState([]);
+  const nextStageId = useRef(0);
+
+  const addTrackingStage = () => {
+    const stage = { id: nextStageId.current++, startDate: '', endDate: '' };
+    setTrackingStages(stages => [...(stages ?? []), stage]);
+  };
+  const updateTrackingStage = (id, field, value) => {
+    setTrackingStages(stages => stages.map(stage =>
+      stage.id === id ? { ...stage, [field]: value } : stage
+    ));
+  };
+  const removeTrackingStage = (id) => {
+    setTrackingStages(stages => stages.filter(stage => stage.id !== id));
+  };
 
 const [meetingsCount, setMeetingsCount] = useState('');
 const [customMeetingsCount, setCustomMeetingsCount] = useState('');
@@ -77,6 +111,10 @@ const formatDate = (dateStr) => {
     setStartDate(formatDate(result.startDate));
     setEndDate(formatDate(result.endDate));
     setTrackStartDate(result.trackStartDate ? formatDate(result.trackStartDate) : '');
+    setTrackingStages(result.trackingStages?.map(stage => ({
+      ...stage,
+      id: nextStageId.current++,
+    })) ?? (result.trackStartDate ? null : []));
     
     // Исправляем установку meetingsCount
     if (result.meetingsCount) {
@@ -105,8 +143,8 @@ const formatDate = (dateStr) => {
   }
 }, [backendHost, streamId, fetchStreamImage, meetingOptions]);
 const handleTrackStartDateChange = (e) => {
-  let value = formatDate(e.target.value);
-  setTrackStartDate(value);
+  setTrackingStages(null);
+  setTrackStartDate(formatDate(e.target.value));
 }
 const handleMeetingsCountChange = (e) => {
   const value = e.target.value;
@@ -218,7 +256,7 @@ const deleteStream = async () => {
   }
 };
   const validateForm = () => {
-  if (!name || !startDate || !endDate || !trackStartDate || !meetingsCount) {
+  if (!name || !startDate || !endDate || (trackingStages === null && !trackStartDate) || !meetingsCount) {
     setError('Пожалуйста, заполните все обязательные поля.');
     return false;
   }
@@ -234,7 +272,7 @@ const deleteStream = async () => {
     setError('Некорректная дата конца потока');
     return false;
   }
-  if (!isValidDate(trackStartDate)) {
+  if (trackingStages === null && !isValidDate(trackStartDate)) {
     setError('Некорректная дата начала трекшен-митинга');
     return false;
   }
@@ -246,27 +284,24 @@ const deleteStream = async () => {
     setError('Дата конца потока должна быть в будущем.');
     return false;
   }
-  if (todayDateObj >= trackStartDateObj) {
-    setError('Дата начала трекшен-митинга должна быть в будущем.');
-    return false;
-  }
   if (startDateObj > endDateObj) {
     setError('Дата начала должна быть раньше даты конца.');
     return false;
   }
-  if (trackStartDateObj < startDateObj || trackStartDateObj > endDateObj) {
+  if (trackingStages === null && (trackStartDateObj < startDateObj || trackStartDateObj > endDateObj)) {
     setError('Дата начала трекшен-митинга должна быть между датой начала и конца потока.');
     return false;
   }
-  if (!meetingsCount || (meetingsCount === 'custom' && !customMeetingsCount)) {
-  setError('Пожалуйста, заполните количество встреч.');
-  return false;
-}
-
-if (meetingsCount === 'custom' && (Number(customMeetingsCount) < 1 || Number(customMeetingsCount) > 100)) {
-  setError('Количество встреч должно быть от 1 до 100.');
-  return false;
-}
+  const stagesError = getTrackingStagesError(trackingStages ?? [], startDate, endDate);
+  if (stagesError) {
+    setError(stagesError);
+    return false;
+  }
+  const meetingsCountError = getMeetingsCountError(meetingsCount, customMeetingsCount);
+  if (meetingsCountError) {
+    setError(meetingsCountError);
+    return false;
+  }
   return true;
 };
 
@@ -280,7 +315,9 @@ const requestData = {
   name,
   startDate: startDate,
   endDate: endDate,
-  trackStartDate: trackStartDate,
+  ...(trackingStages === null
+    ? { trackStartDate }
+    : { trackingStages: trackingStages.map(({ startDate, endDate }) => ({ startDate, endDate })) }),
   meetingsCount: finalMeetingsCount,
   ntiMarketIds: selectedCheckboxes,
   description: 'useless описание',
@@ -353,6 +390,10 @@ const requestData = {
   startDate,
   endDate,
   trackStartDate,
+  trackingStages,
+  addTrackingStage,
+  updateTrackingStage,
+  removeTrackingStage,
   meetingsCount,
   customMeetingsCount,
   showCustomInput,

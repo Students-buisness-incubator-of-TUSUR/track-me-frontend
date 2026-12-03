@@ -389,3 +389,51 @@
     }
 }
 
+
+.create-stream_date-group,
+.create-stream_stage {
+    min-width: 0;
+    margin: 0;
+    padding: 8px 0;
+    border: 0;
+    font-family: "Mulish", sans-serif;
+}
+
+.create-stream_date-group > legend {
+    font: 600 24px "Mulish", sans-serif;
+}
+
+.create-stream_dates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.create-stream_dates label {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 140px;
+}
+
+.create-stream_dates input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 20px;
+    color: white;
+    background-color: #8338eb;
+    color-scheme: dark;
+    font: inherit;
+}
+
+.create-stream_stage-button {
+    margin-top: 8px;
+    padding: 6px 12px;
+    border: 1px solid #8338eb;
+    border-radius: 20px;
+    background: white;
+    color: #6926c5;
+    font: inherit;
+    cursor: pointer;
+}

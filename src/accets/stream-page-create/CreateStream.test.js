@@ -56,6 +56,63 @@ describe('CreateStream Component', () => {
   });
 
   // Test line 7: useNavigate hook
+  test('shows optional tracking stages and lets the user add a stage', () => {
+    const addTrackingStage = jest.fn();
+    useStreamForm.mockReturnValue({ ...mockUseStreamForm, trackingStages: [], addTrackingStage });
+    render(<CreateStream />);
+
+    expect(screen.getByRole('group', { name: 'Период потока' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Начало этапа')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить этап' }));
+    expect(addTrackingStage).toHaveBeenCalledTimes(1);
+  });
+
+  test('renders and edits the dates of a tracking stage', () => {
+    const updateTrackingStage = jest.fn();
+    const removeTrackingStage = jest.fn();
+    useStreamForm.mockReturnValue({
+      ...mockUseStreamForm,
+      startDate: '2027-10-01',
+      endDate: '2027-12-28',
+      trackingStages: [
+        { id: 1, startDate: '2027-10-01', endDate: '2027-10-28' },
+        { id: 2, startDate: '', endDate: '' },
+      ],
+      updateTrackingStage,
+      removeTrackingStage,
+    });
+
+    render(<CreateStream />);
+    const [firstStart, secondStart] = screen.getAllByLabelText('Начало этапа');
+    const [firstEnd, secondEnd] = screen.getAllByLabelText('Окончание этапа');
+    expect(firstStart).toHaveValue('2027-10-01');
+    expect(firstEnd).toHaveAttribute('min', '2027-10-01');
+    expect(secondEnd).toHaveAttribute('min', '2027-10-01');
+    fireEvent.change(secondStart, { target: { value: '2027-12-01' } });
+    fireEvent.change(secondEnd, { target: { value: '2027-12-28' } });
+    expect(updateTrackingStage).toHaveBeenNthCalledWith(1, 2, 'startDate', '2027-12-01');
+    expect(updateTrackingStage).toHaveBeenNthCalledWith(2, 2, 'endDate', '2027-12-28');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить этап 2' }));
+    expect(removeTrackingStage).toHaveBeenCalledWith(2);
+  });
+
+  test('renders the legacy tracking date when editing a stream without stages', () => {
+    const handleTrackStartDateChange = jest.fn();
+    useStreamForm.mockReturnValue({
+      ...mockUseStreamForm,
+      trackingStages: null,
+      trackStartDate: '2027-10-01',
+      handleTrackStartDateChange,
+    });
+
+    render(<CreateStream />);
+    const trackStartDate = screen.getByLabelText('Дата начала трекшен-митинга');
+    expect(trackStartDate).toHaveValue('2027-10-01');
+    fireEvent.change(trackStartDate, { target: { value: '2027-10-02' } });
+    expect(handleTrackStartDateChange).toHaveBeenCalledTimes(1);
+  });
+
   test('should initialize useNavigate hook', () => {
     render(<CreateStream />);
     expect(useNavigate).toHaveBeenCalled();

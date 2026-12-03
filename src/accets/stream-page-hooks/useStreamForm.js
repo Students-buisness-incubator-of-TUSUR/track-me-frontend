@@ -51,7 +51,7 @@ const formatDate = (dateStr) => {
       if (!response.ok) throw new Error('Network error');
       const data = await response.json();
       setCheckboxesData2(data);
-    } catch (error_) {
+    } catch {
       // Show a catalog-specific error without exposing transport/server details.
       setError('Не удалось загрузить данные для чекбоксов.');
     }
@@ -65,7 +65,7 @@ const formatDate = (dateStr) => {
       if (!response.ok) return null;
       const blob = await response.blob();
       return URL.createObjectURL(blob);
-    } catch (error_) {
+    } catch {
       // An unavailable optional cover falls back to the stream placeholder.
       return null;
     }
@@ -107,7 +107,7 @@ const formatDate = (dateStr) => {
     }
     const imageUrl = await fetchStreamImage(streamId);
     if (imageUrl) setImage(imageUrl);
-  } catch (error_) {
+  } catch {
     // Keep the editor available with a stable, retryable load error.
     setError('Не удалось загрузить данные потока.');
   }
@@ -221,7 +221,7 @@ const deleteStream = async () => {
     
     alert('Поток успешно удален!');
     navigate('/streams');
-  } catch (error_) {
+  } catch {
     // Keep the editor open with an operation-specific message so deletion can be retried.
     setError('Не удалось удалить поток.');
   }
@@ -356,7 +356,7 @@ const requestData = {
     localStorage.setItem("streamSDate", streamResult.startDate)
     localStorage.setItem("streamEDate", streamResult.endDate)
     navigate(openStreamDetails ? `/streams/${encodeURIComponent(savedStreamRef.current.id)}` : '/team-cards');
-  } catch (error_) {
+  } catch {
     // Preserve the saved identity for safe retries and show the appropriate operation error.
     const operationError = isEditMode
       ? 'Не удалось обновить поток или загрузить изображение.'

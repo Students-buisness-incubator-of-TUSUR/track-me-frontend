@@ -71,7 +71,7 @@ const CustomDateTimePicker = ({ value, onChange = () => {}, min, max, disabled, 
                 month: 'long',
                 year: 'numeric'
             })} ${selectedTime}`;
-        } catch (error) {
+        } catch {
             // An unsupported locale or malformed legacy date keeps the original value visible.
             return selectedDate;
         }

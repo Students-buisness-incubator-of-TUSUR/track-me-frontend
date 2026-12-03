@@ -34,8 +34,8 @@ async function fill({ admin = false } = {}) {
   fireEvent.change(streamSelect, { target: { value: 'stream' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Название команды *' }), { target: { value: 'Нейросканер' } });
   if (admin) {
-    fireEvent.change(screen.getByRole('combobox', { name: 'Трекер *' }), { target: { value: 'Иван' } });
-    fireEvent.click(screen.getByRole('option', { name: 'Иван Петров @ivan' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Трекер *' }), { target: { value: 'Иван' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Иван Петров @ivan' }));
   }
   fireEvent.click(screen.getByText('Выберите рынки'));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Рынок 1' }));
@@ -103,7 +103,7 @@ test('uses only active trackers and the administrator creation endpoint', async 
   fetchTrackers.mockResolvedValue(response({ content: [tracker, { ...tracker, username: 'disabled', fullName: 'Отключённый', enabled: false }] }));
   mount();
   await fill({ admin: true });
-  expect(screen.queryByRole('option', { name: 'Отключённый (@disabled)' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Отключённый (@disabled)' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Создать команду' }));
   await waitFor(() => expect(navigate).toHaveBeenCalled());
   const url = new URL(global.fetch.mock.calls[0][0]);
@@ -116,7 +116,7 @@ test('does not accept a typed tracker that is not in the active catalog', async 
   fetchUserInfo.mockResolvedValue(response({ ...currentUser, roles: ['ADMIN'] }));
   mount();
   await fill({ admin: true });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Трекер *' }), { target: { value: 'Неизвестный' } });
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Трекер *' }), { target: { value: 'Неизвестный' } });
   fireEvent.click(screen.getByRole('button', { name: 'Создать команду' }));
   expect(screen.getByText('Выберите трекера из списка')).toBeInTheDocument();
   expect(global.fetch).not.toHaveBeenCalled();
@@ -127,16 +127,19 @@ test('searches trackers by name and login across loaded pages, then selects with
   fetchTrackers.mockResolvedValueOnce(response({ content: [tracker], page: { totalPages: 2 } }))
     .mockResolvedValueOnce(response({ content: [{ ...tracker, username: 'olga', fullName: 'Ольга Соколова' }], page: { totalPages: 2 } }));
   mount();
-  const input = await screen.findByRole('combobox', { name: 'Трекер *' });
+  const input = await screen.findByRole('searchbox', { name: 'Трекер *' });
   fireEvent.click(input);
-  expect(screen.getAllByRole('option', { name: /@/ })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: /@/ })).toHaveLength(2);
+  const choice = screen.getByRole('button', { name: 'Иван Петров @ivan' });
+  fireEvent.blur(input, { relatedTarget: choice });
+  expect(choice).toBeVisible();
   fireEvent.change(input, { target: { value: 'сОкОл' } });
-  expect(screen.getByRole('option', { name: 'Ольга Соколова @olga' })).toBeInTheDocument();
-  expect(screen.queryByRole('option', { name: 'Иван Петров @ivan' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Ольга Соколова @olga' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Иван Петров @ivan' })).not.toBeInTheDocument();
   fireEvent.change(input, { target: { value: '@OLGA' } });
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(input).toHaveValue('Ольга Соколова (@olga)');
-  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Трекеры' })).not.toBeInTheDocument();
   expect(global.fetch).not.toHaveBeenCalled();
   expect(fetchTrackers).toHaveBeenCalledTimes(2);
 });
@@ -144,14 +147,14 @@ test('searches trackers by name and login across loaded pages, then selects with
 test('shows empty search feedback and dismisses the tracker menu without changing the selection', async () => {
   fetchUserInfo.mockResolvedValue(response({ ...currentUser, roles: ['ADMIN'] }));
   mount();
-  const input = await screen.findByRole('combobox', { name: 'Трекер *' });
+  const input = await screen.findByRole('searchbox', { name: 'Трекер *' });
   fireEvent.change(input, { target: { value: 'Нет такого трекера' } });
   expect(screen.getByRole('status')).toHaveTextContent('Трекеры не найдены');
   fireEvent.keyDown(input, { key: 'Escape' });
-  expect(input).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('group', { name: 'Трекеры' })).not.toBeInTheDocument();
   fireEvent.click(input);
   fireEvent.pointerDown(document.body);
-  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Трекеры' })).not.toBeInTheDocument();
   expect(input).toHaveValue('Нет такого трекера');
 });
 

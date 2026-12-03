@@ -192,6 +192,7 @@ const [userRole, setUserRole] = useState('');
             });
             setCheckboxesData2(response.data);
         } catch (error_) {
+            // Catalog failures are reported through the page, without raw server details.
             setError("Ошибка загрузки чекбоксов рынков");
         }
     }, [backendHost]);

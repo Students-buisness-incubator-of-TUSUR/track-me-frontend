@@ -302,8 +302,7 @@ export default function ProfilePage() {
   function _renderContent16() {
     return teams !== null && !teamsError && <dl className="tm-profile-team-counts" aria-label="Статистика команд"><div><dt>Всего команд</dt><dd>{teams.length}</dd></div><div><dt>Активных команд</dt><dd>{activeTeamCount}</dd></div></dl>;
   }
-  function _renderContent20() {
-    function _getVariant() {
+  function _getVariant() {
       return activeTeams.length ? <ul>{activeTeams.slice(0, 5).map(team => {
           function _renderContent17() {
             return statusLabels[team.status] && <span className={`tm-profile-team-status tm-profile-team-status-${team.status}`}>{statusLabels[team.status]}</span>;
@@ -322,9 +321,10 @@ export default function ProfilePage() {
                 </li>;
         })}</ul> : <p>Активных команд пока нет</p>;
     }
-    function _getVariant2() {
+  function _getVariant2() {
       return teams === null ? <output>Загрузка команд…</output> : _getVariant();
     }
+  function _renderContent20() {
     return teamsError ? <div role="alert"><p>Не удалось загрузить команды</p>
               <button className="tm-profile-button" type="button" onClick={() => {
         return setTeamAttempt(value => {
@@ -343,11 +343,10 @@ export default function ProfilePage() {
             <Link className="tm-profile-text-link" to={teamPage} state={teamNavigation}>{_renderContent21()} <span aria-hidden="true">→</span></Link>
           </aside>;
   }
-  function _renderContent23() {
-    function _getVariant3() {
+  function _getVariant3() {
       return canViewTeams ? '' : ' tm-profile-grid-single';
     }
-    function _getVariant4() {
+  function _getVariant4() {
       return loadError ? <div className="tm-profile-card tm-profile-load-error" role="alert">
           <h2>Не получилось открыть профиль</h2><p>{loadError}</p>
           <button className="tm-profile-button tm-profile-button-primary" type="button" onClick={() => {
@@ -413,6 +412,7 @@ export default function ProfilePage() {
           {_renderContent22()}
         </div>;
     }
+  function _renderContent23() {
     return loading ? <output className="tm-profile-loading">Загрузка профиля…</output> : _getVariant4();
   }
   function _renderContent24() {

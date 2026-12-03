@@ -1,7 +1,7 @@
 .tm-registration-requests { color: #1f1b20; }
 .tm-registration-heading h1 { margin: 0 0 4px; font-size: 32px; line-height: 40px; font-weight: 700; }
 .tm-registration-heading > p { margin: 0; color: #726b7a; font-size: 14px; line-height: 20px; }
-.tm-registration-role-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; }
+.tm-registration-role-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; min-width: 0; padding: 0; border: 0; }
 .tm-registration-role-filters button { min-height: 40px; padding: 8px 14px; border: 1px solid #8c8496; border-radius: 999px; background: #fff; color: #1f1b20; font-size: 13px; line-height: 20px; font-weight: 500; cursor: pointer; }
 .tm-registration-role-filters button.is-active { border-color: #8338eb; background: #8338eb; color: #fff; }
 .tm-registration-mobile-filter { display: none; }
@@ -45,5 +45,4 @@
   .tm-registration-notice { flex-wrap: wrap; gap: 8px; }
   .tm-registration-dialog-actions .tm-button { flex: 1; }
 }
-.tm-registration-role-filters { min-width: 0; padding: 0; border: 0; }
 output.tm-registration-notice, output.tm-registration-state { display: block; }

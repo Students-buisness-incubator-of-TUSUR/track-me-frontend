@@ -298,16 +298,16 @@ const MeetingCreate = ({
   function _renderContent8() {
     return meetingLimit != null && meetings.length >= meetingLimit && <section className="tm-scheduler-limit"><h3>Лимит встреч исчерпан</h3><output>В потоке запланировано {meetings.length} из {meetingLimit} встреч. Откройте уже существующую встречу в карточке команды.</output></section>;
   }
-  function _renderContent9() {
-    function _getVariant() {
+  function _getVariant() {
       return streamEndDate ? "Создать" : "Дождитесь загрузки данных";
     }
-    function _getVariant2() {
+  function _getVariant2() {
       return !isStreamActive || streamFinished ? "Создание запрещено" : _getVariant();
     }
-    function _getVariant3() {
+  function _getVariant3() {
       return meetingLimit != null && meetings.length >= meetingLimit ? 'Лимит встреч исчерпан' : _getVariant2();
     }
+  function _renderContent9() {
     return saving ? 'Создаём…' : _getVariant3();
   }
   const limitLabel = meetingLimit ? ` из ${meetingLimit}` : '';

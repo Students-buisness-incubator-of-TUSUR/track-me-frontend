@@ -5,6 +5,9 @@ import './select-box.css';
 
 // Keep the native select for labels, form values, validation and existing onChange contracts.
 // Pointer/keyboard interaction opens the same styled list on every desktop browser.
+function preventEditing(event) {
+    if (event.key !== 'Tab') event.preventDefault();
+  }
 export default function SelectBox({ className = '', children, onChange, onKeyDown, onPointerDown,
   onClick, disabled = false, readOnly = false, ...props }) {
   const id = useId();
@@ -137,9 +140,6 @@ export default function SelectBox({ className = '', children, onChange, onKeyDow
     }
   }
 
-  function preventEditing(event) {
-    if (event.key !== 'Tab') event.preventDefault();
-  }
 
   return <div ref={wrapper} className={`select-box_container tm-select ${className}${open ? ' is-open' : ''}`}>
     <select {...props} ref={control} disabled={disabled} readOnly={readOnly} onChange={onChange}

@@ -99,7 +99,7 @@ export default function TeamCard({
   }, [trackerOpen]);
   useEffect(() => {
     if (!trackerOpen) return;
-    const list = trackerRef.current?.querySelector('[role="listbox"]');
+    const list = trackerRef.current?.querySelector('.tm-team-create-tracker-menu');
     const option = document.getElementById(`${prefix}-tracker-option-${activeTracker}`);
     if (!list || !option) return;
     if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
@@ -123,10 +123,10 @@ export default function TeamCard({
       event.preventDefault();
       setTrackerOpen(true);
       const last = matchingTrackers.length - 1;
-      setActiveTracker(index => {
-        function _getVariant() {
+      function _getVariant() {
           return event.key === 'ArrowDown' ? 1 : -1;
         }
+      setActiveTracker(index => {
         function _getVariant2() {
           return event.key === 'End' ? Math.max(0, last) : Math.max(0, Math.min(last, index + _getVariant()));
         }
@@ -344,7 +344,7 @@ export default function TeamCard({
       function _renderContent8() {
         return tracker.fullName || tracker.username;
       }
-      return <div key={tracker.username} id={`${prefix}-tracker-option-${index}`} role="option" tabIndex={-1} aria-selected={selectedTracker?.username === tracker.username} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chooseTracker(tracker); } }} className={`tm-team-create-tracker-option${index === activeTracker ? ' is-active' : ''}`} onMouseDown={event => {
+      return <button type="button" key={tracker.username} id={`${prefix}-tracker-option-${index}`} aria-pressed={selectedTracker?.username === tracker.username} className={`tm-team-create-tracker-option${index === activeTracker ? ' is-active' : ''}`} onMouseDown={event => {
         return event.preventDefault();
       }} onPointerMove={() => {
         return setActiveTracker(index);
@@ -352,32 +352,30 @@ export default function TeamCard({
         return chooseTracker(tracker);
       }}>
                   <span>{_renderContent8()}</span><small>@{tracker.username}</small>
-                </div>;
+                </button>;
     }) : <output>Трекеры не найдены</output>;
   }
   function _renderContent0() {
-    return trackerOpen && <div className="tm-team-create-tracker-menu" id={`${prefix}-trackers`} role="listbox" aria-label="Трекеры">
+    return trackerOpen && <fieldset className="tm-team-create-tracker-menu" id={`${prefix}-trackers`} aria-label="Трекеры">
                 {_renderContent9()}
-              </div>;
+              </fieldset>;
   }
-  function _renderContent1() {
-    function _getVariant3() {
+  function _getVariant3() {
       return trackerOpen ? `${prefix}-trackers` : undefined;
     }
-    function _getVariant4() {
+  function _getVariant4() {
       return trackerOpen && matchingTrackers[activeTracker] ? `${prefix}-tracker-option-${activeTracker}` : undefined;
     }
-    return admin ? <div className="tm-team-create-tracker" ref={trackerRef}>
-              <input id={`${prefix}-tracker`} name="tracker" role="combobox" autoComplete="off" value={form.tracker} onChange={event => {
+  function _renderContent1() {
+    return admin ? <div className="tm-team-create-tracker" ref={trackerRef} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTrackerOpen(false); }}>
+              <input id={`${prefix}-tracker`} name="tracker" type="search" autoComplete="off" value={form.tracker} onChange={event => {
         change(event);
         setActiveTracker(0);
         setTrackerOpen(true);
       }} onClick={() => {
         setActiveTracker(0);
         setTrackerOpen(true);
-      }} onKeyDown={trackerKeyDown} onBlur={() => {
-        return setTrackerOpen(false);
-      }} placeholder="Выберите трекера или найдите по имени / логину" aria-autocomplete="list" aria-expanded={trackerOpen} aria-controls={_getVariant3()} aria-activedescendant={_getVariant4()} aria-invalid={Boolean(errors.tracker)} aria-describedby={hintId('tracker')} />
+      }} onKeyDown={trackerKeyDown} placeholder="Выберите трекера или найдите по имени / логину" aria-autocomplete="list" aria-controls={_getVariant3()} aria-activedescendant={_getVariant4()} aria-invalid={Boolean(errors.tracker)} aria-describedby={hintId('tracker')} />
               <ChevronIcon expanded={trackerOpen} className="tm-team-create-tracker-chevron" />
               {_renderContent0()}
             </div> : <input id={`${prefix}-tracker`} value={`Вы — ${currentUser.fullName || currentUser.username}`} readOnly />;
@@ -392,8 +390,7 @@ export default function TeamCard({
       return market.displayName || market.name;
     }).join(', ') : 'Выберите рынки';
   }
-  function _renderContent13() {
-    function _getVariant5() {
+  function _getVariant5() {
       return !allowedMarkets.length ? <p>У потока пока нет рынков НТИ</p> : allowedMarkets.map(market => {
         function _renderContent12() {
           return market.displayName || market.name;
@@ -403,6 +400,7 @@ export default function TeamCard({
           }} />{_renderContent12()}</label>;
       });
     }
+  function _renderContent13() {
     return !selectedStream ? <p>Сначала выберите поток</p> : _getVariant5();
   }
   function _renderContent14() {
@@ -417,26 +415,25 @@ export default function TeamCard({
   function _renderContent17() {
     return saving ? 'Создаём…' : 'Создать команду';
   }
-  function _renderContent18() {
-    function _getVariant6() {
+  function _getVariant6() {
       return errors.streamId ? 'is-error' : '';
     }
-    function _getVariant7() {
+  function _getVariant7() {
       return errors.name ? hintId('name') : undefined;
     }
-    function _getVariant8() {
+  function _getVariant8() {
       return errors.tracker ? 'is-error' : '';
     }
-    function _getVariant9() {
+  function _getVariant9() {
       return errors.markets ? 'is-error' : '';
     }
-    function _getVariant0() {
+  function _getVariant0() {
       return errors.readinessLevel ? hintId('readinessLevel') : undefined;
     }
-    function _getVariant1() {
+  function _getVariant1() {
       return errors.meetingRoomLink ? 'is-error' : '';
     }
-    function _getVariant10() {
+  function _getVariant10() {
       return loadError ? <div className="tm-team-create-card" role="alert"><p>{loadError}</p>
         <button className="tm-team-create-button" type="button" onClick={() => {
           return setAttempt(value => {
@@ -489,6 +486,7 @@ export default function TeamCard({
           }}>Отмена</button></div>
       </form>;
     }
+  function _renderContent18() {
     return loading ? <output className="tm-team-create-card">Загрузка данных формы…</output> : _getVariant10();
   }
   return <AppShell role={role}><div className="tm-team-create">

@@ -13,10 +13,10 @@
 .tm-team-create-tracker { position: relative; min-width: 0; }
 .tm-team-create-tracker input { padding-right: 42px; }
 .tm-team-create-tracker-chevron { position: absolute; right: 16px; top: 18px; color: #726b7a; pointer-events: none; }
-.tm-team-create-tracker-menu { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; max-height: 280px; overflow: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid #e6e0ef; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px #1f1b2024; scrollbar-width: thin; scrollbar-color: #b9aec9 transparent; }
-.tm-team-create-tracker-option { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; min-height: 44px; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.tm-team-create-tracker-menu { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; min-width: 0; margin: 0; max-height: 280px; overflow: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid #e6e0ef; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px #1f1b2024; scrollbar-width: thin; scrollbar-color: #b9aec9 transparent; }
+.tm-team-create-tracker-option { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; min-height: 44px; border: 0; width: 100%; color: inherit; background: transparent; font: inherit; text-align: left; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
 .tm-team-create-tracker-option.is-active { background: #f4f1fa; }
-.tm-team-create-tracker-option[aria-selected="true"] { color: #7430cf; background: #f4edff; }
+.tm-team-create-tracker-option[aria-pressed="true"] { color: #7430cf; background: #f4edff; }
 .tm-team-create-tracker-option small { font-size: 12px; color: #726b7a; }
 .tm-team-create-tracker-menu > p { margin: 12px; font-size: 14px; color: #726b7a; }
 .tm-team-create-field input[readonly] { background: #f7f5fa; color: #726b7a; }

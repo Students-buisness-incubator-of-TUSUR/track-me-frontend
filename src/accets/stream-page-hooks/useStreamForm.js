@@ -52,6 +52,7 @@ const formatDate = (dateStr) => {
       const data = await response.json();
       setCheckboxesData2(data);
     } catch (error_) {
+      // Show a catalog-specific error without exposing transport/server details.
       setError('Не удалось загрузить данные для чекбоксов.');
     }
   }, [backendHost]);
@@ -65,6 +66,7 @@ const formatDate = (dateStr) => {
       const blob = await response.blob();
       return URL.createObjectURL(blob);
     } catch (error_) {
+      // An unavailable optional cover falls back to the stream placeholder.
       return null;
     }
   }, [backendHost]);
@@ -106,6 +108,7 @@ const formatDate = (dateStr) => {
     const imageUrl = await fetchStreamImage(streamId);
     if (imageUrl) setImage(imageUrl);
   } catch (error_) {
+    // Keep the editor available with a stable, retryable load error.
     setError('Не удалось загрузить данные потока.');
   }
 }, [backendHost, streamId, fetchStreamImage, meetingOptions]);
@@ -219,6 +222,7 @@ const deleteStream = async () => {
     alert('Поток успешно удален!');
     navigate('/streams');
   } catch (error_) {
+    // Keep the editor open with an operation-specific message so deletion can be retried.
     setError('Не удалось удалить поток.');
   }
 };
@@ -353,6 +357,7 @@ const requestData = {
     localStorage.setItem("streamEDate", streamResult.endDate)
     navigate(openStreamDetails ? `/streams/${encodeURIComponent(savedStreamRef.current.id)}` : '/team-cards');
   } catch (error_) {
+    // Preserve the saved identity for safe retries and show the appropriate operation error.
     const operationError = isEditMode
       ? 'Не удалось обновить поток или загрузить изображение.'
       : 'Не удалось создать поток или загрузить изображение.';

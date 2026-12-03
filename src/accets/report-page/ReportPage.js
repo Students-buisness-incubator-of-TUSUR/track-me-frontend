@@ -291,9 +291,9 @@ export default function ReportPage({
   useEffect(() => {
     setUserRole(getPrimaryRole(user?.roles));
   }, [user]);
-  const reportUsernames = reports.map(report => {
+  const reportUsernames = new Set(reports.map(report => {
     return report.username;
-  });
+  }));
   const sortedReports = getSortedReports(reports);
   const visibleReports = sortedReports.slice(displayPage * 16, (displayPage + 1) * 16);
   const gradedReports = reports.filter(item => {
@@ -345,9 +345,9 @@ export default function ReportPage({
       }}>—</button>
       {trackers.filter(tracker => {
         const query = trackerSearchQuery.toLowerCase();
-        return reportUsernames.includes(tracker.username) && (tracker.fullName.toLowerCase().includes(query) || tracker.username.toLowerCase().includes(query));
-      }).map((t, i) => {
-        return <button key={i} className="report-dropdown-item" onClick={() => {
+        return reportUsernames.has(tracker.username) && (tracker.fullName.toLowerCase().includes(query) || tracker.username.toLowerCase().includes(query));
+      }).map(t => {
+        return <button key={t.username} className="report-dropdown-item" onClick={() => {
           return selectTrackerFilter(t.username);
         }}>{`${t.fullName} (${t.username})`}</button>;
       })}
@@ -358,11 +358,11 @@ export default function ReportPage({
       <button key={0} className="report-dropdown-item" onClick={() => {
         return selectStreamFilter(null);
       }}>—</button>
-      {getSortedStreams(streams).map((t, i) => {
+      {getSortedStreams(streams).map(t => {
         function _renderContent0() {
           return isStreamActive(t) && <span className="active-stream-dot"></span>;
         }
-        return <button key={i} className={`report-dropdown-item ${isStreamActive(t) ? 'active-stream' : ''}`} onClick={() => {
+        return <button key={t.id || t.name} className={`report-dropdown-item ${isStreamActive(t) ? 'active-stream' : ''}`} onClick={() => {
           return selectStreamFilter(t.name);
         }}>
           {_renderContent0()}
@@ -411,7 +411,7 @@ export default function ReportPage({
       function _renderContent16() {
         return item.averageUserGrade ?? "—";
       }
-      return <tr key={index} className={!isActive && itemIsActive ? 'active-row' : ''}>
+      return <tr key={`${item.streamId ?? item.streamName}:${item.teamId ?? item.teamCardName}`} className={!isActive && itemIsActive ? 'active-row' : ''}>
           <td data-label="№">{index + 1 + displayPage * 16}</td>
 
           <td data-label="Поток" style={{
@@ -473,31 +473,31 @@ export default function ReportPage({
           });
         }}>Далее</button></div></div>;
   }
-  function _renderContent19() {
-    function _getVariant() {
+  function _getVariant() {
       return sortDirection === 'asc' ? 'ascending' : 'descending';
     }
-    function _getVariant2() {
+  function _getVariant2() {
       return sortColumn === 'teamCardName' ? _getVariant() : 'none';
     }
-    function _getVariant3() {
+  function _getVariant3() {
       return sortDirection === 'asc' ? 'ascending' : 'descending';
     }
-    function _getVariant4() {
+  function _getVariant4() {
       return sortColumn === 'averageTeamGrade' ? _getVariant3() : 'none';
     }
-    function _getVariant5() {
+  function _getVariant5() {
       return sortDirection === 'asc' ? 'ascending' : 'descending';
     }
-    function _getVariant6() {
+  function _getVariant6() {
       return sortColumn === 'averageUserGrade' ? _getVariant5() : 'none';
     }
-    function _getVariant7() {
+  function _getVariant7() {
       return sortDirection === 'asc' ? 'ascending' : 'descending';
     }
-    function _getVariant8() {
+  function _getVariant8() {
       return sortColumn === 'readinessLevel' ? _getVariant7() : 'none';
     }
+  function _renderContent19() {
     return trackerView ? <TrackerSummaryReport reports={reports} trackers={trackers} query={query} loading={loading} error={reportError} onRetry={loadReports} /> : <>
         {_renderContent10()}
 
@@ -549,16 +549,16 @@ export default function ReportPage({
         </div>
         </>;
   }
-  function _renderContent20() {
-    function _getVariant9() {
+  function _getVariant9() {
       return trackerView ? 'Поиск по трекеру' : 'Поиск по команде';
     }
-    function _getVariant0() {
+  function _getVariant0() {
       return trackerFilterOpen ? 'open' : '';
     }
-    function _getVariant1() {
+  function _getVariant1() {
       return streamFilterOpen ? 'open' : '';
     }
+  function _renderContent20() {
     return meetingChooser ? <section className="report-stream-picker"><h2>Встречи потока</h2>
           <label>Выберите поток<SelectBox value={filterStreams || ''} onChange={event => {
           return selectStreamFilter(event.target.value || null);

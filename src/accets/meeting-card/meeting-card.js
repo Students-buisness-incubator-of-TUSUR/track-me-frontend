@@ -330,6 +330,9 @@ export default function MeetingCard() {
     if (!uploaded.ok) throw new Error('Не удалось загрузить скриншот. Данные формы сохранены на экране; повторите сохранение.');
     setImage(null);
   }
+  function _getVariant2() {
+        return closed ? 'Изменения сохранены' : 'Черновик сохранён';
+      }
   async function saveReport(completion = null) {
     if (savingRef.current || !canWrite || loading || loadError) return;
     if (completion && role !== 'SUPER_ADMIN' && !ended) {
@@ -397,9 +400,6 @@ export default function MeetingCard() {
       setConfirm(null);
       dirtyRef.current = false;
       setEditing(!completion);
-      function _getVariant2() {
-        return closed ? 'Изменения сохранены' : 'Черновик сохранён';
-      }
       setSuccess(completion ? 'Встреча закрыта' : _getVariant2());
       if (isNew) navigate(`/meeting/${id}?teamId=${encodeURIComponent(teamId)}`, {
         replace: true,
@@ -511,13 +511,13 @@ export default function MeetingCard() {
     function _renderContent() {
       return meeting[name] || 'Не заполнено';
     }
-    function _renderContent2() {
-      function _getVariant6() {
+    function _getVariant6() {
         return fieldErrors[name] ? `${name}-error` : undefined;
       }
-      function _getVariant7() {
+    function _getVariant7() {
         return name === 'tasksNextMeeting' ? 'Например: провели 7 интервью из 10…' : 'Введите задачи';
       }
+    function _renderContent2() {
       return editMode ? <textarea id={name} name={name} value={meeting[name] || ''} maxLength={2048} disabled={saving} ref={element => {
         fieldsRef.current[name] = element;
       }} aria-invalid={Boolean(fieldErrors[name])} aria-describedby={_getVariant6()} onChange={event => {
@@ -546,28 +546,28 @@ export default function MeetingCard() {
   function _renderContent7() {
     return teamId && <> / <Link to={`/teamcard/${encodeURIComponent(teamId)}`} state={teamNavigation}>{_renderContent6()}</Link></>;
   }
-  function _renderContent8() {
-    function _getVariant8() {
+  function _getVariant8() {
       return loading || loadError ? 'Встреча' : `Встреча ${meeting.number}`;
     }
+  function _renderContent8() {
     return isNew ? 'Новая встреча' : _getVariant8();
   }
   function _renderContent9() {
     return !loading && !loadError && team?.name && ` · ${team.name}`;
   }
-  function _renderContent0() {
-    function _getVariant9() {
+  function _getVariant9() {
       return closed ? 'closed' : 'pending';
     }
-    function _getVariant0() {
+  function _getVariant0() {
       return correctingClosedReport ? 'completed' : _getVariant9();
     }
+  function _renderContent0() {
     return !loading && !loadError && <span className={`tm-meeting-badge tm-meeting-badge-${missed ? 'missed' : _getVariant0()}`}>{badge}</span>;
   }
-  function _renderContent1() {
-    function _getVariant1() {
+  function _getVariant1() {
       return loadError ? '' : dateLabel;
     }
+  function _renderContent1() {
     return loading ? 'Загружаем данные' : _getVariant1();
   }
   function _renderContent10() {
@@ -590,10 +590,10 @@ export default function MeetingCard() {
   function _renderContent15() {
     return role === 'SUPER_ADMIN' && <img src="/icons/meeting-info.svg" alt="" />;
   }
-  function _renderContent16() {
-    function _getVariant10() {
+  function _getVariant10() {
       return missed ? 'Встреча отмечена как несостоявшаяся. Вы можете вернуть её в работу.' : 'Вы редактируете закрытую встречу как суперадминистратор. Сохранение обновит отчёт; статус встречи не изменится.';
     }
+  function _renderContent16() {
     return role === 'SUPER_ADMIN' ? _getVariant10() : 'Встреча закрыта. Отчёт доступен только для чтения.';
   }
   function _renderContent17() {
@@ -646,10 +646,10 @@ export default function MeetingCard() {
   function _renderContent25() {
     return preview ? <img src={preview} alt="Скриншот встречи" /> : <><span>Перетащите изображение, выберите файл или вставьте из буфера (Ctrl+V)</span><small>PNG или JPEG · необязательно</small></>;
   }
-  function _renderContent26() {
-    function _getVariant11() {
+  function _getVariant11() {
       return preview ? <img className="tm-meeting-preview" src={preview} alt="Скриншот встречи" /> : <p className="tm-meeting-read-value">Скриншот не загружен</p>;
     }
+  function _renderContent26() {
     return editMode ? <><button type="button" className="tm-meeting-upload" disabled={saving} aria-label="Загрузить скриншот" onClick={() => fileRef.current?.click()} onDragOver={event => {
       return event.preventDefault();
     }} onDrop={event => {
@@ -665,10 +665,10 @@ export default function MeetingCard() {
   function _renderContent27() {
     return meeting.recordLink || 'Ссылка не указана';
   }
-  function _renderContent28() {
-    function _getVariant12() {
+  function _getVariant12() {
       return isWebUrl(meeting.recordLink) ? <a href={meeting.recordLink} target="_blank" rel="noreferrer">{meeting.recordLink}</a> : <p className="tm-meeting-read-value">{_renderContent27()}</p>;
     }
+  function _renderContent28() {
     return editMode ? <input id="recordLink" name="recordLink" type="url" value={meeting.recordLink || ''} placeholder="https://" disabled={saving} ref={element => {
       fieldsRef.current.recordLink = element;
     }} aria-invalid={Boolean(fieldErrors.recordLink)} onChange={event => {
@@ -696,10 +696,10 @@ export default function MeetingCard() {
       return saveReport('COMPLETED');
     }}>Сохранить и закрыть встречу</button>;
   }
-  function _renderContent32() {
-    function _getVariant13() {
+  function _getVariant13() {
       return closed ? 'Сохранить изменения' : 'Сохранить черновик';
     }
+  function _renderContent32() {
     return saving ? 'Сохраняем…' : _getVariant13();
   }
   function _renderContent33() {
@@ -715,10 +715,10 @@ export default function MeetingCard() {
       });
     }}>Отмена</button>;
   }
-  function _renderContent35() {
-    function _getVariant14() {
+  function _getVariant14() {
       return correctingClosedReport ? 'tm-button-primary' : 'tm-button-secondary';
     }
+  function _renderContent35() {
     return editMode ? <>
                 {_renderContent31()}
                 <button type="button" className={`tm-button ${_getVariant14()}`} disabled={saving} onClick={() => {
@@ -778,8 +778,7 @@ export default function MeetingCard() {
   function _renderContent44() {
     return !team && <Link to={`/teamcard/${encodeURIComponent(teamId)}`} state={teamNavigation}>Открыть карточку команды</Link>;
   }
-  function _renderContent45() {
-    function _getVariant16() {
+  function _getVariant16() {
       return loadError ? <div className="tm-meeting-error" role="alert"><p>{loadError}</p><button type="button" className="tm-button tm-button-secondary" onClick={() => {
           return setAttempt(value => {
             return value + 1;
@@ -795,10 +794,10 @@ export default function MeetingCard() {
           <aside className="tm-meeting-team"><h2>{_renderContent40()}</h2>
             {_renderContent41()}
             <h3>Статусы по встречам</h3><div className="tm-meeting-history">{meetings.map(item => {
-                function _renderContent42() {
-                  function _getVariant15() {
+                function _getVariant15() {
                     return closedStatuses.has(item.status) ? 'Закрыта' : 'Запланирована';
                   }
+                function _renderContent42() {
                   return item.status === 'COMPLETED_AS_NOT_HAPPENED' ? 'Не состоялась' : statuses[item.teamStatus]?.[0] || _getVariant15();
                 }
                 return <Link key={item.id} aria-current={item.id === meetingId ? 'page' : undefined} to={`/meeting/${item.id}?teamId=${encodeURIComponent(teamId)}`} state={location.state}>В{item.number} · {_renderContent42()}</Link>;
@@ -808,32 +807,36 @@ export default function MeetingCard() {
           </aside></div>
         </>;
     }
+  function _renderContent45() {
     return loading ? <output className="tm-meeting-loading">Загружаем встречу…</output> : _getVariant16();
   }
-  function _renderContent46() {
-    function _getVariant17() {
+  function _getVariant17() {
       return confirm === 'reopen' ? <><p>Отметка «Не состоялась» будет отменена, трекер сможет заполнить отчёт.</p><p>Срок заполнения отчёта не продлевается. Если он уже истёк, встреча может снова закрыться автоматически.</p></> : <><p>Если укажете причину, она сохранится в отчёте.</p><label className="tm-meeting-field">Причина<textarea value={reason} maxLength={500} onChange={event => {
             return setReason(event.target.value);
           }} disabled={saving} /></label></>;
     }
+  function _renderContent46() {
     return confirm === 'delete' ? <p>Встреча и её отчёт будут удалены. Это действие нельзя отменить.</p> : _getVariant17();
   }
   function _renderContent47() {
     return error && <p className="tm-meeting-field-error" role="alert">{error}</p>;
   }
-  function _renderContent48() {
-    function _getVariant18() {
+  function _getVariant18() {
       return confirm === 'reopen' ? 'Вернуть в работу' : 'Подтвердить';
     }
-    function _getVariant19() {
+  function _getVariant19() {
       return confirm === 'delete' ? 'Удалить' : _getVariant18();
     }
+  function _renderContent48() {
     return saving ? 'Сохраняем…' : _getVariant19();
   }
-  function _renderContent49() {
-    function _getVariant20() {
+  function _getVariant20() {
       return confirm === 'reopen' ? 'Вернуть встречу в работу?' : 'Встреча не состоялась';
     }
+  function _getVariant21() {
+            return confirm === 'reopen' ? reopenMeeting() : saveReport('COMPLETED_AS_NOT_HAPPENED');
+          }
+  function _renderContent49() {
     return confirm && <Dialog title={confirm === 'delete' ? 'Удалить встречу?' : _getVariant20()} onClose={() => {
       if (!savingRef.current) setConfirm(null);
     }}>
@@ -843,9 +846,6 @@ export default function MeetingCard() {
           return setConfirm(null);
         }}>Отмена</button>
           <button type="button" className="tm-button tm-button-primary" disabled={saving} onClick={() => {
-          function _getVariant21() {
-            return confirm === 'reopen' ? reopenMeeting() : saveReport('COMPLETED_AS_NOT_HAPPENED');
-          }
           return confirm === 'delete' ? deleteMeeting() : _getVariant21();
         }}>{_renderContent48()}</button></div>
       </Dialog>;

@@ -56,7 +56,7 @@ async function readResponse(response) {
 }
 function reportPayload(meeting, completion, reason) {
   const payload = {
-    number: meeting.number, startDate: meeting.startDate, recordLink: meeting.recordLink || '',
+    startDate: meeting.startDate, recordLink: meeting.recordLink || '',
     teamStatus: meeting.teamStatus || null, tasksCurrentMeeting: meeting.tasksCurrentMeeting || '',
     tasksNextMeeting: meeting.tasksNextMeeting || '', status: completion || meeting.status,
   };

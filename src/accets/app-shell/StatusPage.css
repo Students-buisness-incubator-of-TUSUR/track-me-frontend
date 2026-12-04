@@ -1,0 +1,9 @@
+.tm-status-public { min-height: 100vh; background: #f4f1fa; padding: 24px; color: #1f1b20; font: 14px/1.5 Montserrat, sans-serif; }
+.tm-status-page { max-width: 580px; margin: 10vh auto; padding: 40px 24px; text-align: center; }
+.tm-status-code { color: #8338eb; font-size: 64px; font-weight: 600; margin-bottom: 24px; }
+.tm-status-page h1 { margin: 0 0 16px; font-size: 32px; line-height: 40px; }
+.tm-status-page p { color: #726b7a; line-height: 24px; margin-bottom: 24px; }
+.tm-status-page > div:last-child { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; }
+.tm-status-page a, .tm-status-page button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid #8c8496; border-radius: 12px; background: #fff; color: #1f1b20; font: inherit; text-decoration: none; cursor: pointer; }
+.tm-status-page .tm-status-primary { background: #8338eb; border-color: #8338eb; color: #fff; }
+@media (max-width: 767px) { .tm-status-page { margin-top: 4vh; padding: 24px 0; } .tm-status-page h1 { font-size: 26px; line-height: 34px; } }

@@ -1,7 +1,16 @@
-import { fetchReports, fetchTrackers, fetchStreams, fetchTeams, fetchUserInfo, fetchUserPhoto, updateUserInfo, updateUserPhoto, fetchMeetingReportExcel, fetchMeetingReport, fetchMyTrackerMeetingReport, fetchMyTrackerMeetingReportExcel, fetchUserTeams, fetchReportExcel } from './requests';
+import { fetchReports, fetchAdministrators, fetchTrackers, fetchStreams, fetchTeams, fetchUserInfo, fetchUserPhoto, updateUserInfo, updateUserPhoto, fetchMeetingReportExcel, fetchMeetingReport, fetchMyTrackerMeetingReport, fetchMyTrackerMeetingReportExcel, fetchUserTeams, fetchReportExcel } from './requests';
 
 // Mock global fetch
 global.fetch = jest.fn();
+
+test('uses the existing administrators API with pagination and filters', async () => {
+  fetch.mockResolvedValue({ ok: true });
+  const filters = [{ fieldName: 'accountNonLocked', type: 'EQ', value: false }];
+  await fetchAdministrators({ page: 2, size: 16, sort: ['fullName,asc'], filters });
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/v1/users/administrators?page=2&size=16&sort=fullName,asc'), expect.objectContaining({
+    method: 'POST', credentials: 'include', body: JSON.stringify({ filters }),
+  }));
+});
 
 describe('fetchMeetingReport', () => {
   beforeEach(() => {
@@ -191,6 +200,16 @@ describe('fetchTrackers', () => {
 describe('fetchStreams', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('selects the admin endpoint and preserves explicit filters', async () => {
+    fetch.mockResolvedValue({ ok: true });
+    const filters = [{ fieldName: 'name', type: 'LIKE', value: 'Autumn' }];
+    await fetchStreams({ admin: true, page: 0, size: 100, filters });
+    const [url, options] = fetch.mock.calls[0];
+    expect(url).toContain('/api/v1/admin/streams?');
+    expect(options.credentials).toBe('include');
+    expect(JSON.parse(options.body)).toEqual({ filters });
   });
 
   it('should use correct URL for different page/size', async () => {

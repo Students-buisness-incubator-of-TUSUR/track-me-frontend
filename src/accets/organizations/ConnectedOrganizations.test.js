@@ -1,0 +1,84 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act } from 'react';
+import '@testing-library/jest-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import ConnectedOrganizations from './ConnectedOrganizations';
+import * as api from '../../services/organizations';
+jest.mock('../../services/organizations');
+jest.mock('react-redux', () => ({ useSelector: selector => selector({ user: { user: { username: 'owner' } } }) }));
+jest.mock('../app-shell/AppShell', () => ({ children }) => <main>{children}</main>);
+const organization = { id: 'one', name: 'Университет', status: 'ACTIVE', active: true, registrationEnd: '', expired: false };
+function mount(path = '/organizations') {
+  return render(<MemoryRouter initialEntries={[path]}><Link to="/organizations/two?tab=administrators">Другая организация</Link><Routes><Route path="/organizations" element={<ConnectedOrganizations />} /><Route path="/organizations/:organizationId" element={<ConnectedOrganizations />} /></Routes></MemoryRouter>);
+}
+beforeEach(() => {
+  jest.clearAllMocks();
+  api.listOrganizations.mockResolvedValue([organization]);
+  api.getOrganization.mockResolvedValue(organization);
+  api.listOrganizationUsers.mockResolvedValue([]);
+});
+
+test('real forms expose only name and optional expiration date, and refresh after create', async () => {
+  api.createOrganization.mockResolvedValue({ ...organization, id: 'two', name: 'Новая организация' });
+  mount();
+  await screen.findByText('Университет');
+  fireEvent.click(screen.getByRole('button', { name: 'Создать организацию' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.queryByLabelText(/Телефон/)).not.toBeInTheDocument();
+  expect(dialog.queryByLabelText(/Почта/)).not.toBeInTheDocument();
+  fireEvent.change(dialog.getByLabelText('Название организации *'), { target: { value: 'Новая организация' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Создать организацию' }));
+  expect(await screen.findByText('Новая организация')).toBeInTheDocument();
+  expect(api.createOrganization).toHaveBeenCalledWith({ name: 'Новая организация', registrationEnd: '' });
+});
+
+test('real delete uses the name rather than collecting an unsupported password', async () => {
+  api.deleteOrganization.mockResolvedValue(undefined);
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Изменить: Университет' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Удалить организацию' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Продолжить удаление' }));
+  expect(screen.queryByLabelText('Пароль')).not.toBeInTheDocument();
+  const submit = screen.getByRole('button', { name: 'Удалить навсегда' });
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Название организации'), { target: { value: 'Университет' } });
+  fireEvent.click(submit);
+  expect(await screen.findByText('Организаций пока нет.')).toBeInTheDocument();
+  expect(api.deleteOrganization).toHaveBeenCalledWith('one', { confirmation: 'Университет' });
+});
+
+test('loading errors can be retried without showing a fake empty list', async () => {
+  api.listOrganizations.mockRejectedValueOnce(new Error('Нет доступа'));
+  mount();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Нет доступа');
+  expect(screen.queryByText('Организаций пока нет.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+  expect(await screen.findByText('Университет')).toBeInTheDocument();
+});
+
+test('detail membership is scoped and only the server-supported promotion is offered', async () => {
+  api.listOrganizationUsers.mockResolvedValue([{ id: 'u1', fullName: 'Админ', username: 'admin', roles: ['ADMIN'], organizationId: 'one' }]);
+  mount('/organizations/one?tab=administrators');
+  expect(await screen.findByText('Админ')).toBeInTheDocument();
+  expect(api.listOrganizationUsers).toHaveBeenCalledWith('one');
+  fireEvent.click(screen.getByText('Действия'));
+  expect(screen.queryByRole('button', { name: 'Сделать оверлордом' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Сделать суперадминистратором' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Связаться' })).not.toBeInTheDocument();
+});
+
+test('a late save for organization A never replaces organization B after navigation', async () => {
+  const second = { ...organization, id: 'two', name: 'Вторая организация' };
+  api.getOrganization.mockImplementation(async id => id === 'two' ? second : organization);
+  let finish;
+  api.updateOrganization.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  mount('/organizations/one?tab=administrators');
+  fireEvent.click(await screen.findByRole('button', { name: 'Изменить' }));
+  fireEvent.change(screen.getByLabelText('Название организации *'), { target: { value: 'Сохранённая первая' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Другая организация' }));
+  expect(await screen.findByRole('heading', { name: 'Вторая организация' })).toBeInTheDocument();
+  await act(async () => finish({ ...organization, name: 'Сохранённая первая' }));
+  expect(screen.getByRole('heading', { name: 'Вторая организация' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Сохранённая первая' })).not.toBeInTheDocument();
+});

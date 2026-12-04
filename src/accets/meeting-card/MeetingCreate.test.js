@@ -33,7 +33,9 @@ beforeEach(() => {
   jest.clearAllMocks();
 
   useLocation.mockReturnValue({
+    pathname: '/teamcard/team123',
     search: '?userId=testUser123',
+    state: { from: '/all-team-cards?page=2' },
   });
   useNavigate.mockReturnValue(mockNavigate);
 
@@ -89,7 +91,7 @@ beforeEach(() => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText(/Запланировать встречу #1/)).toBeInTheDocument();
+        expect(screen.getByText(/Запланировать встречу 1/)).toBeInTheDocument();
       });
     });
 
@@ -117,7 +119,7 @@ beforeEach(() => {
   });
 
   await waitFor(() => {
-    expect(screen.getByText(/Запланировать встречу #1/)).toBeInTheDocument();
+    expect(screen.getByText(/Запланировать встречу 1/)).toBeInTheDocument();
   }, { timeout: 3000 });
 });
   });
@@ -133,7 +135,8 @@ beforeEach(() => {
         );
       });
 
-      fireEvent.mouseDown(screen.getByTestId('outside-element'));
+      // Native modal dialogs receive backdrop clicks on the dialog itself.
+      fireEvent.click(screen.getByRole('dialog'));
       expect(mockOnClose).toHaveBeenCalled();
     });
 
@@ -208,7 +211,12 @@ beforeEach(() => {
   await waitFor(() => {
     expect(mockOnClose).toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalledWith(
-      '/meeting/meeting123?teamId=team123&username=testUser123'
+      '/meeting/meeting123?teamId=team123&username=testUser123',
+      { state: {
+        meetingFrom: '/teamcard/team123?userId=testUser123',
+        meetingReturnState: { from: '/all-team-cards?page=2' },
+        teamReturnContext: { from: '/all-team-cards?page=2' }
+      } }
     );
   }, { timeout: 3000 });
 });
@@ -895,7 +903,7 @@ test('полное покрытие всех указанных строк', asy
 
   // Ждем загрузки (номер встречи должен быть 4)
   await waitFor(() => {
-    expect(getByText(/Запланировать встречу #4/)).toBeInTheDocument();
+    expect(getByText(/Запланировать встречу 4/)).toBeInTheDocument();
   });
 
   // Находим кнопку создания

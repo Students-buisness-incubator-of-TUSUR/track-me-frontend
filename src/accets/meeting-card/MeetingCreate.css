@@ -1,0 +1,32 @@
+.tm-scheduler .popup-content { width: 100%; min-width: 0; padding: 0; margin: 0; border: 0; border-radius: 0; background: #fff; box-shadow: none; color: #1f1b20; }
+.tm-scheduler .stream-info { margin: 0 0 16px; padding: 0; background: none; border: 0; border-radius: 0; }
+.tm-scheduler .stream-info-text { margin: 0; font-size: 12px; line-height: 18px; color: #726b7a; }
+.tm-scheduler .stream-warning-text { font-size: 13px; color: #a42636; }
+.tm-scheduler .date-selection { display: block; margin: 0; padding: 0; }
+.tm-scheduler .date-label { display: none; }
+.tm-scheduler .custom-datetime-inline .custom-datetime-picker { position: static; transform: none; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: #fff; box-shadow: none; }
+.tm-scheduler .custom-datetime-inline .picker-header { padding: 0; border: 0; margin: 0 0 16px; }
+.tm-scheduler .custom-datetime-inline .month-name { font-size: 14px; color: #1f1b20; }
+.tm-scheduler .custom-datetime-inline .nav-button { min-width: 36px; min-height: 36px; border: 0; border-radius: 8px; background: #fff; color: #1f1b20; }
+.tm-scheduler .custom-datetime-inline .weekday { font-size: 12px; font-weight: 400; color: #726b7a; }
+.tm-scheduler .custom-datetime-inline .calendar-day { border: 1px solid transparent; border-radius: 10px; min-height: 40px; color: #1f1b20; font-size: 13px; }
+.tm-scheduler .custom-datetime-inline .calendar-day.today { border-color: #8338eb; background: #fff; color: #8338eb; }
+.tm-scheduler .custom-datetime-inline .calendar-day.selected { background: #8338eb; color: #fff; }
+.tm-scheduler .custom-datetime-inline .calendar-day.disabled { background: none; color: #a19aa9; text-decoration: line-through; cursor: not-allowed; }
+.tm-scheduler .custom-datetime-inline .today-indicator { display: none; }
+.tm-scheduler .custom-datetime-inline .time-selector { margin: 16px 0; padding: 0; border: 0; }
+.tm-scheduler .custom-datetime-inline .time-label { font-size: 13px; color: #1f1b20; }
+.tm-scheduler .custom-datetime-inline .time-select { border: 1px solid #8c8496; border-radius: 12px; background: #fff; color: #1f1b20; min-height: 44px; font: inherit; }
+.tm-scheduler-hint { margin: 12px 0; color: #726b7a; font-size: 12px; line-height: 18px; }
+.tm-scheduler .create-button, .tm-scheduler-cancel { width: auto; padding: 10px 16px; min-height: 44px; border-radius: 12px; font: inherit; font-weight: 600; }
+.tm-scheduler .create-button { background: #8338eb; border: 1px solid #8338eb; color: #fff; }
+.tm-scheduler .create-button:disabled { background: #e6e0ef; border-color: #e6e0ef; color: #5b5463; }
+.tm-scheduler-cancel { margin-left: 12px; border: 1px solid #8c8496; color: #1f1b20; background: #fff; cursor: pointer; }
+.tm-scheduler .error-message { position: static; margin: 12px 0; border: 1px solid #ecc4ce; background: #fff5f7; border-radius: 12px; color: #a42636; font-size: 13px; }
+.tm-scheduler .error-close { border: 0; background: transparent; color: inherit; min-width: 32px; min-height: 32px; cursor: pointer; }
+.tm-scheduler-success { text-align: center; }
+.tm-scheduler-success > strong { display: block; color: #8338eb; font-size: 20px; margin: 16px 0; }
+.tm-scheduler-success > div { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 24px; }
+.tm-scheduler-limit { background: #f4f1fa; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+.tm-scheduler-limit h3 { margin: 0 0 8px; font-size: 16px; }
+.tm-scheduler-limit p { margin: 0; color: #726b7a; font-size: 13px; }

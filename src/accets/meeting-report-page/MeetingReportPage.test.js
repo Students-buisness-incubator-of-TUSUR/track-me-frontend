@@ -75,9 +75,9 @@ describe("MeetingReportPage Component", () => {
     global.URL.revokeObjectURL = jest.fn();
   });
 
-  const renderComponent = () =>
+  const renderComponent = (state = null) =>
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: '/report/123', search: '?status=COMPLETED', hash: '#teams', state }]}>
         <MeetingReportPage />
       </MemoryRouter>
     );
@@ -142,13 +142,19 @@ describe("MeetingReportPage Component", () => {
     expect(screen.getAllByText("Иван Иванов")).toHaveLength(2);
   });
 
-  test("кнопка 'Назад' вызывает navigate(-1)", async () => {
+  test("direct report back has a safe fallback instead of returning to a closed team", async () => {
     renderComponent();
 
     const backButton = screen.getByText("← Назад");
     fireEvent.click(backButton);
 
-    expect(mockNavigate).toHaveBeenCalledWith(-1);
+    expect(mockNavigate).toHaveBeenCalledWith('/report', { state: undefined });
+  });
+
+  test('back restores the source report with filters after a team-card round trip', () => {
+    renderComponent({ from: '/report?stream=Осень&q=Альфа#table', returnState: { from: '/streams' } });
+    fireEvent.click(screen.getByText('← Назад'));
+    expect(mockNavigate).toHaveBeenCalledWith('/report?stream=Осень&q=Альфа#table', { state: { from: '/streams' } });
   });
 
   test("клик по названию команды вызывает navigate с teamId", async () => {
@@ -161,7 +167,7 @@ describe("MeetingReportPage Component", () => {
     const teamLink = screen.getByText("Team Alpha");
     fireEvent.click(teamLink);
 
-    expect(mockNavigate).toHaveBeenCalledWith("/teamcard/team-111");
+    expect(mockNavigate).toHaveBeenCalledWith("/teamcard/team-111", { state: { from: '/report/123?status=COMPLETED#teams', returnState: null } });
   });
 
   test("клик по названию второй команды вызывает navigate с правильным teamId", async () => {
@@ -174,7 +180,7 @@ describe("MeetingReportPage Component", () => {
     const teamLink = screen.getByText("Team Beta");
     fireEvent.click(teamLink);
 
-    expect(mockNavigate).toHaveBeenCalledWith("/teamcard/team-222");
+    expect(mockNavigate).toHaveBeenCalledWith("/teamcard/team-222", { state: { from: '/report/123?status=COMPLETED#teams', returnState: null } });
   });
 
   test("работает фильтр по трекеру", async () => {
@@ -559,7 +565,7 @@ describe("MeetingReportPage Component", () => {
         expect.objectContaining({ sort: ["teamName,asc", "startDate,desc"] })
       );
     });
-    expect(statusHeader.querySelector(".mrep-icon-inactive")).toHaveTextContent("↕");
+    expect(statusHeader.closest('th')).toHaveAttribute('aria-sort', 'none');
   });
 
   test("индикаторы сортировки отображаются корректно", async () => {
@@ -571,15 +577,15 @@ describe("MeetingReportPage Component", () => {
 
     const thElements = container.querySelectorAll("th.mrep-th-sortable");
     expect(thElements[0].textContent).toMatch(/Название команды/);
-    expect(thElements[0].textContent).toMatch(/А→Я/);
+    expect(thElements[0]).toHaveAttribute('aria-sort', 'ascending');
     expect(thElements[1].textContent).toMatch(/Дата встречи/);
-    expect(thElements[1].textContent).toMatch(/↓/);
+    expect(thElements[1]).toHaveAttribute('aria-sort', 'descending');
 
-    fireEvent.click(thElements[0]);
+    fireEvent.click(thElements[0].querySelector('button'));
 
     await waitFor(() => {
       const updatedThs = container.querySelectorAll("th.mrep-th-sortable");
-      expect(updatedThs[0].textContent).toMatch(/Я→А/);
+      expect(updatedThs[0]).toHaveAttribute('aria-sort', 'descending');
     });
   });
 

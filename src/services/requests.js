@@ -135,7 +135,15 @@ export async function fetchReportExcel({ filters }) {
   return response;
 }
 
-export async function fetchTrackers({ page, size, sort, filters }) {
+export async function fetchTrackers(params) {
+  return fetchUsers(params, 'trackers');
+}
+
+export async function fetchAdministrators(params) {
+  return fetchUsers(params, 'administrators');
+}
+
+async function fetchUsers({ page, size, sort, filters }, category) {
   let sortString;
   if (Array.isArray(sort) && sort.length !== 0) {
     sortString = "sort=" + sort.join("&sort=")
@@ -143,7 +151,7 @@ export async function fetchTrackers({ page, size, sort, filters }) {
     sortString = "sort=username,asc";
   }
   const response = await fetch(
-    `${backendURLSSO}/api/v1/users/trackers?page=${page}&size=${size}&${sortString}`,
+    `${backendURLSSO}/api/v1/users/${category}?page=${page}&size=${size}&${sortString}`,
     {
       method: "POST",
       headers: {
@@ -161,7 +169,7 @@ export async function fetchTrackers({ page, size, sort, filters }) {
   return response;
 }
 
-export async function fetchStreams({ page, size, sort }) {
+export async function fetchStreams({ page, size, sort, filters = [], admin = false }) {
   let sortString;
   if (Array.isArray(sort) && sort.length !== 0) {
     sortString = "sort=" + sort.join("&sort=")
@@ -169,7 +177,7 @@ export async function fetchStreams({ page, size, sort }) {
     sortString = "sort=name,asc";
   }
   const response = await fetch(
-    `${backendURLBackend}/api/v1/streams?page=${page}&size=${size}&${sortString}`,
+    `${backendURLBackend}/api/v1/${admin ? 'admin/' : ''}streams?page=${page}&size=${size}&${sortString}`,
     {
       method: "POST",
       headers: {
@@ -179,9 +187,7 @@ export async function fetchStreams({ page, size, sort }) {
       },
       credentials: "include",
       body: JSON.stringify({
-        filters: []
-        // TODO: add filters to request
-        // filters: selectedFilters 
+        filters
       }),
     }
   );

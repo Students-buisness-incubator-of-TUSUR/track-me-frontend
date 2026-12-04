@@ -748,7 +748,7 @@ describe("TrackerListPage userRole from localStorage", () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByRole("button", { name: /Администраторы/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Пользователи/i })).toHaveAttribute('href', '/registration-requests');
   });
 });
 
@@ -1091,7 +1091,7 @@ describe('Mobile Double Tap Interaction', () => {
 
     const originalLocation = window.location;
     delete window.location;
-    window.location = { href: '' };
+    window.location = { href: '', origin: 'http://localhost' };
 
     renderWithRouter(<TrackerListPage endpoint="/trackers" />);
     const trackerElement = screen.getByText('Mobile User').closest('[role="button"]');
@@ -1484,7 +1484,7 @@ describe('Coverage for lines 200-203', () => {
   });
 
   test('Enter на карточке вызывает переход в профиль', () => {
-    const mockLocation = { href: '' };
+    const mockLocation = { href: '', origin: 'http://localhost' };
     delete window.location;
     window.location = mockLocation;
     Object.defineProperty(window, 'innerWidth', { value: 1024 });
@@ -1500,7 +1500,7 @@ describe('Coverage for lines 200-203', () => {
   });
 
   test('Пробел на карточке вызывает переход в профиль', () => {
-    const mockLocation = { href: '' };
+    const mockLocation = { href: '', origin: 'http://localhost' };
     delete window.location;
     window.location = mockLocation;
     Object.defineProperty(window, 'innerWidth', { value: 1024 });
@@ -1516,7 +1516,7 @@ describe('Coverage for lines 200-203', () => {
   });
 
   test('Enter на мобильном НЕ вызывает переход', () => {
-    const mockLocation = { href: '' };
+    const mockLocation = { href: '', origin: 'http://localhost' };
     delete window.location;
     window.location = mockLocation;
     Object.defineProperty(window, 'innerWidth', { value: 375 });

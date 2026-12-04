@@ -1,8 +1,9 @@
 import axios from 'axios';
 import { getCsrfConfig } from '../utils/csrf-utils';
+import { getBackendUri } from '../utils/runtime-env';
 
 const api = axios.create({
-    baseURL: process.env.REACT_APP_BACKEND_URI || 'http://localhost:8081',
+    baseURL: getBackendUri() || 'http://localhost:8081',
     withCredentials: true,
     timeout: 10000,
     headers: { Accept: 'application/json' },

@@ -1,529 +1,450 @@
-import React, { useEffect, useState, useCallback, useId, useRef } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import "./ProfilePage.css";
-import Header from "../header/header";
-import { fetchTeams, fetchUserInfo, fetchUserPhoto, updateUserInfo, updateUserPhoto } from "../../services/requests";
-import InputBox from "../input-box/input-box";
-import { ReactComponent as CloseIcon } from '../../files/close.svg';
-import { ReactComponent as UploadIcon } from '../../files/upload.svg';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
+import { Link, UNSAFE_DataRouterContext, useNavigate, useParams } from 'react-router-dom';
+import { useTeamEntryState } from '../../utils/team-navigation';
+import RouteLeaveGuard from '../app-shell/RouteLeaveGuard';
+import Dialog from '../app-shell/Dialog';
+import AppShell from '../app-shell/AppShell';
+import { fetchTeams, fetchUserInfo, updateUserInfo } from '../../services/requests';
+import { getPrimaryRole, getStartPage } from '../../utils/user-role';
+import { isValidUsername } from '../../utils/validation';
+import { readAllPages } from '../../services/read-all-pages';
 import noUserPhoto from '../../files/no-user-photo.png';
-
-function ProfilePage() {
-    const navigate = useNavigate();
-    const { username } = useParams(); // Получаем username из URL, если есть
-    const [userData, setUserData] = useState(null);
-    const [currentUser, setCurrentUser] = useState(null); // Текущий авторизованный пользователь
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(null);
-    const photoId = useId();
-    const [isEditing, setIsEditing] = useState(false);
-    const [isOwnProfile, setIsOwnProfile] = useState(false);
-    const [editedData, setEditedData] = useState({});
-    const [teamCount, setTeamCount] = useState(0);
-    const [totalTeamCount, setTotalTeamCount] = useState(0);
-
-    const photoImgRef = useRef(null);
-    const setUserPhoto = useCallback((blobOrUrl) => {
-        if (!photoImgRef.current) return;
-
-        if (!blobOrUrl) {
-            photoImgRef.current.src = noUserPhoto;
-            return;
-        }
-        try {
-            const url = typeof blobOrUrl === "string"
-                ? blobOrUrl
-                : URL.createObjectURL(blobOrUrl);
-            const parsed = new URL(url);
-            if (parsed.protocol === "blob:") {
-                photoImgRef.current.src = url;
-            } else {
-                photoImgRef.current.src = noUserPhoto;
-            }
-        } catch {
-            photoImgRef.current.src = noUserPhoto;
-        }
-    }, []);
-
-    const loadTargetUserData = useCallback((targetUsername) => {
-        setUserData(null);
-        setEditedData({});
-        setLoading(true);
-        setError(null);
-
-        fetchUserInfo({ username: targetUsername })
-            .then(res => {
-                if (res.status === 403) throw new Error("Нет доступа к просмотру этого профиля");
-                if (res.status === 404) throw new Error("Пользователь не найден");
-                if (!res.ok) throw new Error("Ошибка загрузки данных пользователя");
-                return res.json();
-            })
-            .then(data => {
-                setUserData(data);
-                setEditedData(data);
-            })
-            .catch(err => {
-                setError(err.message || "Ошибка загрузки данных пользователя");
-                setUserData(null);
-                setEditedData({});
-            })
-            .finally(() => setLoading(false));
-    }, []);
-
-    // 1. Загружаем текущего авторизованного пользователя
-    useEffect(() => {
-        fetchUserInfo({})
-            .then((response) => {
-                if (!response.ok) {
-                    if (response.status === 401) {
-                        throw new Error("Ошибка авторизации! Пожалуйста, выполните вход заново.");
-                    }
-                    throw new Error(`Ошибка при загрузке данных. Статус: ${response.status}`);
-                }
-                return response.json();
-            })
-            .then((result) => {
-                setCurrentUser(result);
-
-                // Проверяем, это свой профиль или чужой
-                if (!username || username === result.username) {
-                    setIsOwnProfile(true);
-                    setUserData(result);
-                    setEditedData(result);
-                    setLoading(false);
-                } else {
-                    setIsOwnProfile(false);
-                    // Загружаем данные целевого пользователя
-                    loadTargetUserData(username, result);
-                }
-            })
-            .catch((err) => {
-                console.error("Ошибка загрузки данных:", err);
-                setError(err.message);
-                setUserData(null);             // ← обязательное
-                setEditedData({});
-                setLoading(false);
-            });
-
-    }, [username, loadTargetUserData]);
-
-
-    const handleCloseProfile = () => {
-        navigate(-1); // Возвращаемся на предыдущую страницу
-    };
-    // Загрузка фото пользователя
-    useEffect(() => {
-        if (!userData) return;
-
-        const targetUsername = isOwnProfile ? null : username;
-
-        // if targetUsername == null then it should fetch current user info
-        fetchUserPhoto({ username: targetUsername })
-            .then((res) => {
-                if (!res.ok) {
-                    throw new Error("Фото не найдено");
-                }
-                return res.blob();
-            })
-            .then((blob) => {
-                const imageUrl = URL.createObjectURL(blob);
-                setUserPhoto(imageUrl);
-            })
-            .catch(() => {
-                setUserPhoto(null);
-            });
-    }, [setUserPhoto, userData, username, isOwnProfile]);
-
-    // Загрузка количества команд (только для трекеров и только для своего профиля)
-    useEffect(() => {
-        if (!userData) return;
-        if (!(isOwnProfile || ((currentUser?.roles?.includes("SUPER_ADMIN") || currentUser?.roles?.includes("ADMIN")) && !isOwnProfile))) return;
-
-        const common = {
-            page: 0, size: 10000,
-            filters: [
-                { fieldName: "username", type: "EQ", value: userData.username }
-            ],
-            admin: currentUser?.roles?.includes("SUPER_ADMIN") || currentUser?.roles?.includes("ADMIN"),
-        };
-
-        fetchTeams(common)
-            .then(res => {
-                if (!res.ok) throw new Error("Ошибка при загрузке карточек команд");
-                return res.json();
-            })
-            .then(data => {
-                const cards = Array.isArray(data?.content) ? data.content : [];
-                const total = data.totalElements || cards.length;
-                const active = cards.filter(c => c.enabled).length;
-                setTeamCount(active);
-                setTotalTeamCount(total);
-            })
-            .catch(err => {
-                console.error("Ошибка при загрузке карточек:", err);
-                setTeamCount(0);
-                setTotalTeamCount(0);
-            });
-    }, [userData, isOwnProfile, currentUser]);
-
-    const handleEditClick = () => {
-        setIsEditing(true);
-    };
-
-    const handleHomeButtonClick = () => {
-        if (currentUser && currentUser.roles) {
-            const role = currentUser.roles[0].toLowerCase();
-            if (
-                role === "superadmin" ||
-                role === "суперадмин" ||
-                role === "super_admin"
-            ) {
-                navigate("/streams");
-            } else if (
-                role === "admin" ||
-                role === "админ"
-            ) {
-                navigate("/streams");
-            } else if (role === "tracker" || role === "трекер") {
-                navigate("/team-cards");
-            }
-        } else {
-            navigate("/");
-        }
-    };
-
-    // Функция валидации email и телефона
-    const validateForm = () => {
-        if (!editedData.fullName || editedData.fullName.trim() === "") {
-            setError("Поле 'ФИО' обязательно для заполнения");
-            return false;
-        }
-
-        const emailPattern = /^[\w-.]+@([\w-]+\.)+[\w-]{2,4}$/;
-        if (!editedData.email || !emailPattern.test(editedData.email)) {
-            setError("Некорректный формат email");
-            return false;
-        }
-
-        const phoneDigits = editedData.phoneNumber?.replace(/\D/g, "") || "";
-        if (phoneDigits.length < 11) {
-            setError("Некорректный формат телефона");
-            return false;
-        }
-
-        if (!editedData.username || editedData.username.trim() === "") {
-            setError("Поле 'Телеграм' обязательно для заполнения");
-            return false;
-        }
-
-        if (!editedData.username.match(/^\w+$/)) {
-            setError("Введите корректный юзернейм");
-            return false;
-        }
-
-        setError(null);
-        return true;
-    };
-
-    const handleSaveClick = async () => {
-        if (!validateForm()) {
-            return;
-        }
-
-        try {
-            // Подготавливаем данные для отправки - заменяем null на пустую строку для avatarUrl
-            const dataToSend = {
-                ...editedData,
-                avatarUrl: editedData.avatarUrl || noUserPhoto
-            };
-
-            const response = await updateUserInfo({ newUserData: dataToSend });
-
-            if (!response.ok) {
-                if (response.status === 400) {
-                    try {
-                        const errorData = await response.json();
-                        setError(errorData.message || "Ошибка валидации данных");
-                    } catch {
-                        setError("Номер телефона уже существует или данные неверны");
-                    }
-                } else {
-                    setError(`Ошибка при сохранении данных. Статус: ${response.status}`);
-                }
-                throw new Error("Ошибка сохранения");
-            }
-
-            // После успешного сохранения запрашиваем свежие данные
-            const userResponse = await fetchUserInfo({});
-
-            if (userResponse.ok) {
-                const freshData = await userResponse.json();
-                setUserData(freshData);
-                setEditedData(freshData);
-            } else {
-                setUserData(dataToSend);
-            }
-
-            setIsEditing(false);
-            setError(null);
-
-        } catch (err) {
-            console.error("Ошибка сохранения данных:", err);
-            if (!err.message.includes('JSON')) {
-                setError("Произошла ошибка при сохранении данных");
-            }
-        }
-    };
-
-    // Обработчик для остальных полей
-    const handleChange = (e) => {
-        setEditedData({
-            ...editedData,
-            [e.target.name]: e.target.value,
-        });
-    };
-
-    // Обработчик для форматирования номера телефона вручную
-    const handlePhoneChange = (e) => {
-        let digits = e.target.value.replace(/\D/g, "");
-        if (!digits) {
-            setEditedData({ ...editedData, phoneNumber: "" });
-            return;
-        }
-        if (digits[0] !== "7") {
-            digits = "7" + digits;
-        }
-        let formatted = "+7";
-        if (digits.length > 1) {
-            formatted += digits.slice(1, 4);
-        }
-        if (digits.length >= 4) {
-            formatted += digits.slice(4, 11);
-        }
-        setEditedData({ ...editedData, phoneNumber: formatted });
-    };
-
-    // Обработчик загрузки фото (только для своего профиля)
-    const handlePhotoChange = (event) => {
-        if (!isOwnProfile) return;
-
-        const file = event.target.files[0];
-        if (!file) return;
-
-        const imageUrl = URL.createObjectURL(file);
-        setUserPhoto(imageUrl);
-
-        updateUserPhoto({ newUserPhotoFile: file })
-            .then((response) => {
-                if (!response.ok) {
-                    throw new Error("Ошибка загрузки фото");
-                }
-                console.log("Фото успешно загружено");
-            })
-            .catch((err) => {
-                console.error("Ошибка загрузки фото:", err);
-            });
-    };
-
-    // Преобразование роли в русский вариант
-    const getRoleInRussian = (role) => {
-        if (!role) return "";
-        const lowerRole = role.toLowerCase();
-        if (lowerRole === "tracker" || lowerRole === "трекер") {
-            return "Трекер";
-        } else if (lowerRole === "admin" || lowerRole === "админ") {
-            return "Администратор";
-        } else if (
-            lowerRole === "superadmin" ||
-            lowerRole === "суперадмин" ||
-            lowerRole === "super_admin"
-        ) {
-            return "Супер администратор";
-        }
-        return role;
-    };
-
-    // Обработчик для кнопки "Карточки команд"
-    const handleTeamCardsClick = () => {
-        if (!currentUser || !currentUser.roles) return;
-        const role = currentUser.roles[0].toLowerCase();
-        if (role === "tracker" || role === "трекер") {
-            navigate("/team-cards");
-        } else if (
-            role === "admin" ||
-            role === "админ" ||
-            role === "superadmin" ||
-            role === "суперадмин" ||
-            role === "super_admin"
-        ) {
-            navigate(`/all-team-cards?username=${userData.username}`);
-        }
-    };
-
-    if (loading) {
-        return <div>Загрузка...</div>;
-    }
-
-    if (error && !userData) {
-        return (
-            <>
-                <Header userRole="TRACKER" />
-                <div className="profile-page_main">
-                    <div className="profile-page_container" style={{ alignItems: "center" }}>
-                        <div className="profile-page_error-msg" data-testid="error-message">{error}</div>
-                        <button className="profile-page_btn" onClick={handleHomeButtonClick}>
-                            Главная страница
-                        </button>
-                    </div>
-                </div>
-            </>
-        );
-    }
-
-    console.log(userData);
-    return (
-        <>
-            <Header userRole={currentUser.roles?.[0]} />
-            <div className="profile-page_main">
-                <div className="profile-page_container">
-                    {error && <div className="profile-page_error-msg" data-testid="error-message">{error}</div>}
-                    <div className="profile-page_header">
-                        <h1>Личный кабинет</h1>
-                        {!isEditing && isOwnProfile && (
-                            <button
-                                onClick={handleEditClick}
-                            >
-                                Редактировать
-                            </button>
-                        )}
-                        {isEditing && isOwnProfile && (
-                            <button
-                                onClick={() => { window.location.reload() }}
-                            >
-                                Отменить
-                            </button>
-                        )}
-                        {!isOwnProfile && (
-                            <button
-                                onClick={handleCloseProfile}
-                            >
-                                <CloseIcon className="profile-page_close-icon" />
-                            </button>
-                        )}
-                    </div>
-                    <div className="profile-page_row">
-                        <div className="profile-page_fields">
-                            <InputBox
-                                className="profile-page_input-box"
-                                placeholder="ФИО"
-                                placeholderIsAbove
-                                type="text"
-                                name="fullName"
-                                value={editedData.fullName || ""}
-                                onChange={handleChange}
-                                readOnly={!isEditing}
-                                onEditClick={!isEditing ? null : () => { }}
-                            />
-                            <InputBox
-                                className="profile-page_input-box"
-                                placeholder="E-mail"
-                                placeholderIsAbove
-                                type="text"
-                                name="email"
-                                value={editedData.email || ""}
-                                onChange={handleChange}
-                                readOnly={!isEditing}
-                                onEditClick={!isEditing ? null : () => { }}
-                            />
-                            <InputBox
-                                className="profile-page_input-box"
-                                placeholder="Телефон"
-                                placeholderIsAbove
-                                type="text"
-                                name="phoneNumber"
-                                value={editedData.phoneNumber || ""}
-                                onChange={handlePhoneChange}
-                                readOnly={!isEditing}
-                                onEditClick={!isEditing ? null : () => { }}
-                            />
-                            <InputBox
-                                className="profile-page_input-box"
-                                placeholder="Имя пользователя в Telegram"
-                                placeholderIsAbove
-                                type="text"
-                                name="username"
-                                value={editedData.username || ""}
-                                onChange={handleChange}
-                                readOnly={true}
-                            />
-                        </div>
-                        <div className="profile-page_etc">
-                            <label
-                                htmlFor={photoId}
-                                style={isEditing ? { cursor: "pointer" } : {}}
-                                className="profile-page_photo-container"
-                                disabled={!(isEditing && isOwnProfile)}
-                            >
-                                <img
-                                    ref={photoImgRef}
-                                    data-testid="user-photo"
-                                    src={noUserPhoto}
-                                    alt="Аватар"
-                                />
-                                {isEditing && isOwnProfile && <UploadIcon className="profile-page_upload-icon" />}
-                            </label>
-                            {isEditing && (
-                                <input
-                                    type="file"
-                                    id={photoId}
-                                    style={{ display: "none" }}
-                                    onChange={handlePhotoChange}
-                                    accept="image/*"
-                                />
-                            )}
-                            <button
-                                className="profile-page_btn profile-page_role"
-                                disabled
-                            >
-                                {getRoleInRussian(userData.roles?.[0])}
-                            </button>
-                        </div>
-                    </div>
-                    <div className="profile-page_row">
-                        {!isEditing && (
-                            <span className="profile-page_btn-wrapper">
-                                <button
-                                    className="profile-page_btn"
-                                    onClick={handleTeamCardsClick}
-                                >
-                                    {`Карточки команд ${teamCount} (${totalTeamCount})`}
-                                </button>
-                                <span className="profile-page_tooltip">
-                                    {`Активных карточек команд: ${teamCount}\nВсего карточек команд: ${totalTeamCount}`}
-                                </span>
-                            </span>
-                        )}
-                        {isEditing && isOwnProfile && (
-                            <button
-                                className="profile-page_btn"
-                                onClick={handleSaveClick}
-                            >
-                                Сохранить
-                            </button>
-                        )}
-                        <button
-                            className="profile-page_btn"
-                            onClick={handleCloseProfile}
-                        >
-                            Главная страница
-                        </button>
-
-                    </div>
-                </div>
-            </div>
-        </>
-    );
+import './ProfilePage.css';
+import PasswordChange from './PasswordChange';
+const roleLabels = {
+  TRACKER: 'Трекер',
+  ADMIN: 'Администратор',
+  SUPER_ADMIN: 'Суперадминистратор',
+  OVERLORD: 'Оверлорд'
+};
+const statusLabels = {
+  OK: 'Всё хорошо',
+  WITH_ISSUES: 'Есть проблемы',
+  MANY_ISSUES: 'Серьёзные проблемы'
+};
+const editableFields = ['fullName', 'email', 'phoneNumber'];
+const cleanFields = data => {
+  return {
+    fullName: (data.fullName || '').trim(),
+    email: (data.email || '').trim(),
+    phoneNumber: (data.phoneNumber || '').replace(/[\s()-]/g, '')
+  };
+};
+async function readProfile(response) {
+  if (response.status === 403) throw new Error('Нет доступа к просмотру этого профиля');
+  if (response.status === 404) throw new Error('Пользователь не найден');
+  if (response.status === 401) throw new Error('Сессия истекла. Войдите в аккаунт ещё раз.');
+  if (!response.ok) throw new Error('Не удалось загрузить профиль');
+  const data = await response.json();
+  if (!data || typeof data.username !== 'string') throw new Error('Не удалось загрузить профиль');
+  return data;
 }
-
-export default ProfilePage;
+export default function ProfilePage() {
+  const teamNavigation = useTeamEntryState();
+  const {
+    username
+  } = useParams();
+  const navigate = useNavigate();
+  const dataRouter = useContext(UNSAFE_DataRouterContext);
+  const [pendingNavigation, setPendingNavigation] = useState('');
+  const fieldPrefix = useId();
+  const formRef = useRef(null);
+  const generation = useRef(0);
+  const busy = useRef(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [userData, setUserData] = useState(null);
+  const [draft, setDraft] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [teams, setTeams] = useState(null);
+  const [teamsError, setTeamsError] = useState(false);
+  const [teamAttempt, setTeamAttempt] = useState(0);
+  const role = getPrimaryRole(currentUser?.roles);
+  const ownProfile = Boolean(currentUser && userData && currentUser.username === userData.username);
+  const targetRole = getPrimaryRole(userData?.roles);
+  const original = cleanFields(userData || {});
+  const changes = cleanFields(draft);
+  const dirty = editableFields.some(name => {
+    return original[name] !== changes[name];
+  });
+  const targetUsername = userData?.username;
+  const teamPage = role === 'TRACKER' ? '/team-cards' : `/all-team-cards?username=${encodeURIComponent(targetUsername || '')}`;
+  const activeTeams = (teams || []).filter(team => {
+    return team.enabled !== false && !team.passive;
+  });
+  // Keep the legacy profile counter: active cards are identified by enabled.
+  const activeTeamCount = (teams || []).filter(team => {
+    return team.enabled === true;
+  }).length;
+  const canViewTeams = Boolean(targetRole && role !== 'OVERLORD' && (ownProfile || ['ADMIN', 'SUPER_ADMIN'].includes(role)));
+  useEffect(() => {
+    if (!ownProfile || !dirty) return;
+    const beforeUnload = event => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const beforeNavigate = event => {
+      const link = event.target.closest?.('a[href]');
+      if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.target === '_blank' || link.hasAttribute('download')) return;
+      const url = new URL(link.href, window.location.href);
+      if (url.origin !== window.location.origin || url.href === window.location.href) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPendingNavigation(`${url.pathname}${url.search}${url.hash}`);
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    if (!dataRouter) document.addEventListener('click', beforeNavigate, true);
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      document.removeEventListener('click', beforeNavigate, true);
+    };
+  }, [ownProfile, dirty, dataRouter]);
+  useEffect(() => {
+    const request = ++generation.current;
+    busy.current = false;
+    setLoading(true);
+    setLoadError('');
+    setSaveError('');
+    setFieldErrors({});
+    setNotice('');
+    setUserData(null);
+    setSaving(false);
+    async function load() {
+      try {
+        if (username && !isValidUsername(username)) throw new Error('Некорректное имя пользователя');
+        const user = await readProfile(await fetchUserInfo({}));
+        if (generation.current !== request) return;
+        setCurrentUser(user);
+        const target = !username || username === user.username ? user : await readProfile(await fetchUserInfo({
+          username: encodeURIComponent(username)
+        }));
+        if (generation.current !== request) return;
+        setUserData(target);
+        setDraft(target);
+      } catch (error) {
+        if (generation.current === request) setLoadError(error.message || 'Не удалось загрузить профиль');
+      } finally {
+        if (generation.current === request) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      generation.current += 1;
+    };
+  }, [username, attempt]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => {
+      return setNotice('');
+    }, 5000);
+    return () => {
+      return clearTimeout(timer);
+    };
+  }, [notice]);
+  useEffect(() => {
+    let active = true;
+    setTeams(null);
+    setTeamsError(false);
+    if (!targetUsername || !targetRole) return;
+    if (role === 'OVERLORD' || (!ownProfile && !['ADMIN', 'SUPER_ADMIN'].includes(role))) return;
+    async function loadTeams() {
+      try {
+        const result = await readAllPages(page => {
+          if (!active) throw new DOMException('Загрузка отменена', 'AbortError');
+          return fetchTeams({
+            page,
+            size: 100,
+            filters: [{
+              fieldName: 'username',
+              type: 'EQ',
+              value: targetUsername
+            }],
+            admin: ['ADMIN', 'SUPER_ADMIN'].includes(role)
+          });
+        });
+        if (active) setTeams([...new Map(result.map(team => {
+          return [team.id, team];
+        })).values()]);
+      } catch {
+        if (active) setTeamsError(true);
+      }
+    }
+    void loadTeams();
+    return () => {
+      active = false;
+    };
+  }, [targetUsername, targetRole, ownProfile, role, teamAttempt]);
+  function change(event) {
+    const {
+      name,
+      value
+    } = event.target;
+    setDraft(previous => {
+      return {
+        ...previous,
+        [name]: value
+      };
+    });
+    setFieldErrors(previous => {
+      return {
+        ...previous,
+        [name]: ''
+      };
+    });
+    setSaveError('');
+    setNotice('');
+  }
+  async function save(event) {
+    event.preventDefault();
+    if (!ownProfile || !dirty || busy.current) return;
+    const errors = {};
+    if (!changes.fullName) errors.fullName = 'Укажите ФИО';
+    const emailParts = changes.email.split('@');
+    const domain = emailParts[1] || '';
+    if (emailParts.length !== 2 || !emailParts[0] || /\s/.test(changes.email) || domain.lastIndexOf('.') <= 0 || domain.endsWith('.')) errors.email = 'Введите корректную почту';
+    if (!/^\+?\d{10,15}$/.test(changes.phoneNumber)) errors.phoneNumber = 'Введите телефон: от 10 до 15 цифр';
+    setFieldErrors(errors);
+    setSaveError('');
+    if (Object.keys(errors).length) {
+      formRef.current?.elements.namedItem(Object.keys(errors)[0])?.focus();
+      return;
+    }
+    const request = generation.current;
+    busy.current = true;
+    setSaving(true);
+    setNotice('');
+    try {
+      const response = await updateUserInfo({
+        newUserData: {
+          ...changes,
+          avatarUrl: userData.avatarUrl || noUserPhoto
+        }
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => {
+          return {};
+        });
+        throw new Error(body.message || 'Не удалось сохранить данные. Попробуйте ещё раз.');
+      }
+      const fresh = await readProfile(await fetchUserInfo({})).catch(() => {
+        throw new Error('Данные отправлены, но проверить сохранение не удалось. Повторите загрузку профиля.');
+      });
+      if (generation.current !== request) return;
+      setCurrentUser(fresh);
+      setUserData(fresh);
+      setDraft(fresh);
+      setNotice('Изменения сохранены');
+    } catch (error) {
+      if (generation.current === request) setSaveError(error.message || 'Не удалось сохранить данные');
+    } finally {
+      if (generation.current === request) {
+        busy.current = false;
+        setSaving(false);
+      }
+    }
+  }
+  function _renderContent() {
+    return username && !ownProfile ? 'Профиль пользователя' : 'Профиль';
+  }
+  function _renderContent2() {
+    return roleLabels[targetRole] || targetRole;
+  }
+  function _renderContent3() {
+    return userData.enabled === false ? ' · Неактивен' : '';
+  }
+  function _renderContent4() {
+    return userData && <p>{_renderContent2()}{_renderContent3()}</p>;
+  }
+  function _renderContent5() {
+    return !loading && !ownProfile && <Link className="tm-profile-button" to={getStartPage(currentUser?.roles)}>На главную</Link>;
+  }
+  function _renderContent6() {
+    return userData.organizationName && <p>Организация: <strong>{userData.organizationName}</strong></p>;
+  }
+  function _renderContent7() {
+    return notice && <output className="tm-profile-success">{notice}</output>;
+  }
+  function _renderContent8() {
+    return saveError || 'Проверьте выделенные поля';
+  }
+  function _renderContent9() {
+    return (saveError || Object.values(fieldErrors).some(Boolean)) && <div className="tm-profile-error" role="alert">
+                  {_renderContent8()}
+                </div>;
+  }
+  function _renderContent11() {
+    return saving ? 'Сохраняем…' : 'Сохранить';
+  }
+  function _renderContent12() {
+    return dirty && <button className="tm-profile-button" type="button" disabled={saving} onClick={() => {
+      setDraft(userData);
+      setFieldErrors({});
+      setSaveError('');
+    }}>Отменить изменения</button>;
+  }
+  function _renderContent13() {
+    return ownProfile && <div className="tm-profile-form-actions">
+                  <button className="tm-profile-button tm-profile-button-primary" type="submit" disabled={!dirty || saving}>{_renderContent11()}</button>
+                  {_renderContent12()}
+                </div>;
+  }
+  function _renderContent14() {
+    return ownProfile ? 'Мои команды' : 'Команды пользователя';
+  }
+  function _renderContent15() {
+    return teams && <span>{activeTeams.length}</span>;
+  }
+  function _renderContent16() {
+    return teams !== null && !teamsError && <dl className="tm-profile-team-counts" aria-label="Статистика команд"><div><dt>Всего команд</dt><dd>{teams.length}</dd></div><div><dt>Активных команд</dt><dd>{activeTeamCount}</dd></div></dl>;
+  }
+  function _getVariant() {
+      return activeTeams.length ? <ul>{activeTeams.slice(0, 5).map(team => {
+          function _renderContent17() {
+            return statusLabels[team.status] && <span className={`tm-profile-team-status tm-profile-team-status-${team.status}`}>{statusLabels[team.status]}</span>;
+          }
+          function _renderContent18() {
+            return team.streams?.[0]?.meetingsCount ? ` из ${team.streams[0].meetingsCount}` : '';
+          }
+          function _renderContent19() {
+            return team.meetingsCompletedCount != null && <p>Встречи: {team.meetingsCompletedCount}{_renderContent18()}</p>;
+          }
+          return <li key={team.id}>
+                  <Link to={`/teamcard/${team.id}`} state={teamNavigation}><strong>{team.name}</strong>
+                    {_renderContent17()}
+                  </Link>
+                  {_renderContent19()}
+                </li>;
+        })}</ul> : <p>Активных команд пока нет</p>;
+    }
+  function _getVariant2() {
+      return teams === null ? <output>Загрузка команд…</output> : _getVariant();
+    }
+  function _renderContent20() {
+    return teamsError ? <div role="alert"><p>Не удалось загрузить команды</p>
+              <button className="tm-profile-button" type="button" onClick={() => {
+        return setTeamAttempt(value => {
+          return value + 1;
+        });
+      }}>Повторить</button></div> : _getVariant2();
+  }
+  function _renderContent21() {
+    return ownProfile ? 'Все мои команды' : 'Все команды пользователя';
+  }
+  function _renderContent22() {
+    return canViewTeams && <aside className="tm-profile-card tm-profile-teams">
+            <h2>{_renderContent14()}{_renderContent15()}</h2>
+            {_renderContent16()}
+            {_renderContent20()}
+            <Link className="tm-profile-text-link" to={teamPage} state={teamNavigation}>{_renderContent21()} <span aria-hidden="true">→</span></Link>
+          </aside>;
+  }
+  function _getVariant3() {
+      return canViewTeams ? '' : ' tm-profile-grid-single';
+    }
+  function _getVariant4() {
+      return loadError ? <div className="tm-profile-card tm-profile-load-error" role="alert">
+          <h2>Не получилось открыть профиль</h2><p>{loadError}</p>
+          <button className="tm-profile-button tm-profile-button-primary" type="button" onClick={() => {
+          return setAttempt(value => {
+            return value + 1;
+          });
+        }}>Повторить</button>
+          <Link className="tm-profile-text-link" to="/after-login">На главную</Link>
+        </div> : userData && <div className={`tm-profile-grid${_getVariant3()}`}>
+          <div className="tm-profile-main">
+            <section className="tm-profile-card">
+              <h2>Личные данные</h2>
+              {_renderContent6()}
+              {_renderContent7()}
+              <form ref={formRef} onSubmit={save} noValidate>
+                {_renderContent9()}
+                <div className="tm-profile-fields">
+                  {[{
+                  name: 'fullName',
+                  label: 'ФИО',
+                  type: 'text',
+                  required: true,
+                  autoComplete: 'name'
+                }, {
+                  name: 'email',
+                  label: 'Почта',
+                  type: 'email',
+                  required: true,
+                  autoComplete: 'email',
+                  hint: 'Сюда приходят письма и ссылка для восстановления пароля'
+                }, {
+                  name: 'username',
+                  label: 'Имя пользователя',
+                  type: 'text',
+                  hint: 'По этому имени вы входите в TrackMe. Изменить его в профиле нельзя.'
+                }, {
+                  name: 'phoneNumber',
+                  label: 'Телефон',
+                  type: 'tel',
+                  required: true,
+                  autoComplete: 'tel'
+                }].map(field => {
+                  function _renderContent0() {
+                    return field.required && ' *';
+                  }
+                  function _renderContent1() {
+                    return fieldErrors[field.name] || field.hint;
+                  }
+                  function _renderContent10() {
+                    return (fieldErrors[field.name] || field.hint) && <p id={`${fieldPrefix}-${field.name}-hint`} className={fieldErrors[field.name] ? 'tm-profile-field-error' : 'tm-profile-hint'}>{_renderContent1()}</p>;
+                  }
+                  return <div className="tm-profile-field" key={field.name}>
+                    <label htmlFor={`${fieldPrefix}-${field.name}`}>{field.label}{_renderContent0()}</label>
+                    <input id={`${fieldPrefix}-${field.name}`} name={field.name} type={field.type} autoComplete={field.autoComplete} required={field.required} value={draft[field.name] || ''} onChange={change} readOnly={!ownProfile || field.name === 'username'} disabled={saving} aria-invalid={Boolean(fieldErrors[field.name])} aria-describedby={fieldErrors[field.name] || field.hint ? `${fieldPrefix}-${field.name}-hint` : undefined} />
+                    {_renderContent10()}
+                  </div>;
+                })}
+                </div>
+                {_renderContent13()}
+              </form>
+            </section>
+          </div>
+          {_renderContent22()}
+        </div>;
+    }
+  function _renderContent23() {
+    return loading ? <output className="tm-profile-loading">Загрузка профиля…</output> : _getVariant4();
+  }
+  function _renderContent24() {
+    return !loading && !loadError && ownProfile && <PasswordChange username={userData.username} />;
+  }
+  function _renderContent25() {
+    return pendingNavigation && <Dialog title="Сохранить изменения?" onClose={() => {
+      return setPendingNavigation('');
+    }}>
+      <p>В профиле есть несохранённые изменения. Если уйти сейчас, они пропадут.</p>
+      <div className="tm-profile-form-actions"><button type="button" className="tm-profile-button tm-profile-button-primary" onClick={() => {
+          return setPendingNavigation('');
+        }}>Остаться в профиле</button>
+        <button type="button" className="tm-profile-button" onClick={() => {
+          const target = pendingNavigation;
+          setPendingNavigation('');
+          navigate(target);
+        }}>Уйти без сохранения</button></div>
+    </Dialog>;
+  }
+  return <AppShell role={role}>
+    <RouteLeaveGuard when={ownProfile && dirty} />
+    <div className="tm-profile">
+      <div className="tm-profile-heading">
+        <div><h1>{_renderContent()}</h1>
+          {_renderContent4()}</div>
+        {_renderContent5()}
+      </div>
+      {_renderContent23()}
+      {_renderContent24()}
+    </div>
+    {_renderContent25()}
+  </AppShell>;
+}
 

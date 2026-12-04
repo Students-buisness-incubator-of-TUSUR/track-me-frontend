@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import Stream from "./stream-page";
 import { MemoryRouter, useNavigate } from 'react-router-dom';
@@ -106,6 +106,36 @@ describe('Stream Component', () => {
       const buttons = document.querySelectorAll(".Stream-footer-button-4, .Stream-footer-button-5");
       expect(buttons.length).toBeGreaterThan(0);
     });
+  });
+
+  it('scrolls only after new stream data renders for page numbers, forward and back', async () => {
+    const scroll = jest.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    let resolveSecondPage;
+    axios.post.mockImplementation(url => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      const data = { ...mockData, content: [{ ...mockData.content[0], name: `Поток страницы ${page}` }] };
+      return page === 1 ? new Promise(resolve => { resolveSecondPage = () => resolve({ data }); }) : Promise.resolve({ data });
+    });
+    try {
+      render(<MemoryRouter><Stream /></MemoryRouter>);
+      await screen.findByText('Поток страницы 0');
+      expect(scroll).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Страница 2' }));
+      expect(scroll).not.toHaveBeenCalled();
+      await act(async () => { resolveSecondPage(); });
+      await screen.findByText('Поток страницы 1');
+      expect(scroll).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Страница 1' }));
+      await screen.findByText('Поток страницы 0');
+      expect(scroll).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole('button', { name: 'Страница 3' }));
+      await screen.findByText('Поток страницы 2');
+      expect(scroll).toHaveBeenCalledTimes(3);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 
   it('should apply correct class when Market dropdown is toggled 1', async () => {

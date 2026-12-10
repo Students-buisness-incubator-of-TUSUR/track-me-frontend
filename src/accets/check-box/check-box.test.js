@@ -8,6 +8,13 @@ jest.mock("../../files/arrow-top.svg", () => ({
 }));
 
 describe("CheckBox", () => {
+  it('opens choices inside a form without submitting it', () => {
+    const submit = jest.fn(event => event.preventDefault());
+    render(<form onSubmit={submit}><CheckBox title="Markets"><input type="checkbox" aria-label="Market" /></CheckBox></form>);
+    fireEvent.click(screen.getByRole('button', { name: 'Markets' }));
+    expect(screen.getByRole('checkbox', { name: 'Market' })).toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it("renders the title button", () => {
     render(<CheckBox title="Filters" />);
     expect(screen.getByRole("button", { name: /filters/i })).toBeInTheDocument();

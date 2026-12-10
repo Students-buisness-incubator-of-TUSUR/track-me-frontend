@@ -1,13 +1,14 @@
 import YandexRegistration from './accets/yandex-registration/YandexRegistration';
 import React from "react";
 import './App.css';
-import {BrowserRouter as Router, Route, Routes} from "react-router-dom";
+import {createBrowserRouter, RouterProvider, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams} from "react-router-dom";
 import Stream from "./accets/stream-page/stream-page.js";
+import AdminStreamsPage, { AdminStreamPage } from './accets/admin-streams/AdminStreamsPage';
 import TrackerPage from "./accets/teamcard/TrackerPage.js";
 import ProfilePage from "./accets/profile/ProfilePage.js";
 import CreateStream from "./accets/stream-page-create/create-stream-page.js";
 import TrackerList from "./accets/list-trackers/TrackerList.js";
-import AdminList from "./accets/list-admins/AdminList.js";
+import TrackerDirectoryPage from './accets/list-trackers/TrackerDirectoryPage';
 import MeetingCard from "./accets/meeting-card/meeting-card.js";
 import MeetingCard2 from "./accets/team-card-2/meeting-card-team.js";
 import TeamCard from "./accets/komand/team-card.js";
@@ -16,19 +17,96 @@ import AfterLogin from "./accets/after-login/AfterLogin";
 import TeamCardCreate from "./accets/create-teamcard/team-card-create.js";
 import MeetingCreate from "./accets/meeting-card/MeetingCreate.js";
 import TrackerMeetingReportPage from "./accets/tracker-meeting-report-page/TrackerMeetingReportPage.js";
+import TrackerMeetingsPage from "./accets/tracker-meetings/TrackerMeetingsPage.js";
+import MyTeamsPage from "./accets/tracker-meetings/MyTeamsPage.js";
+import AppShell from './accets/app-shell/AppShell';
+import StatusPage, { RouteErrorBoundary } from './accets/app-shell/StatusPage';
+import { useSelector } from 'react-redux';
+import { getPrimaryRole } from './utils/user-role';
+import { returnTarget } from './utils/team-navigation';
+import ConnectedOrganizations from './accets/organizations/ConnectedOrganizations';
+import OrganizationIdentityContext from './accets/organizations/OrganizationIdentityContext';
+import ConnectedRegistrationRequests from './accets/list-trackers/ConnectedRegistrationRequests';
+import { RegistrationRequestsProvider } from './accets/list-trackers/RegistrationRequestsContext';
 import FeedbackWidget from "./accets/FeedbackWidget/FeedbackWidget.js";
 import ProtectedRoute from "./accets/ProtectedRoute/ProtectedRoute.js"; // Импортируем компонент защиты
 import ReportPage from "./accets/report-page/ReportPage.js";
 import MeetingReportPage from "./accets/meeting-report-page/MeetingReportPage.js";
 
-const AdminPage = () => <h1>Страница Админа</h1>;
-const SuperAdminPage = () => <h1>Страница Суперадмина</h1>;
+const AdminPage = () => <Navigate to="/after-login" replace />;
+const SuperAdminPage = () => <Navigate to="/after-login" replace />;
+const RoleFrontendPreview = process.env.NODE_ENV === 'development'
+    ? React.lazy(() => import('./accets/organizations/RoleFrontendPreview')) : null;
 
-function App() {
+function TeamsPage() {
+    const user = useSelector(state => state.user.user);
+    return getPrimaryRole(user?.roles) === 'TRACKER' ? <MyTeamsPage /> : <TrackerPage />;
+}
+
+function StreamsPage() {
+    const user = useSelector(state => state.user.user);
+    const role = getPrimaryRole(user?.roles);
+    if (role === 'OVERLORD') return <StatusPage kind="forbidden" />;
+    return ['ADMIN', 'SUPER_ADMIN'].includes(role) ? <AdminStreamsPage role={role} /> : <Stream />;
+}
+
+function StreamDetailsPage() {
+    const user = useSelector(state => state.user.user);
+    const role = getPrimaryRole(user?.roles);
+    return ['ADMIN', 'SUPER_ADMIN'].includes(role) ? <AdminStreamPage role={role} /> : <StatusPage kind="forbidden" />;
+}
+
+function TrackersPage() {
+    const user = useSelector(state => state.user.user);
+    const role = getPrimaryRole(user?.roles);
+    if (role === 'OVERLORD') return <StatusPage kind="forbidden" />;
+    return ['ADMIN', 'SUPER_ADMIN'].includes(role) ? <TrackerDirectoryPage role={role} currentUsername={user?.username} /> : <TrackerList />;
+}
+
+function AdministratorsPage() {
+    const user = useSelector(state => state.user.user);
+    const role = getPrimaryRole(user?.roles);
+    return role === 'SUPER_ADMIN' ? <TrackerDirectoryPage role={role} category="administrators" currentUsername={user?.username} /> : <StatusPage kind="forbidden" />;
+}
+
+function StreamFormPage() {
+    const user = useSelector(state => state.user.user);
+    const role = getPrimaryRole(user?.roles);
+    if (role === 'OVERLORD') return <StatusPage kind="forbidden" />;
+    return <AppShell role={role}><CreateStream openStreamDetails={['ADMIN', 'SUPER_ADMIN'].includes(role)} /></AppShell>;
+}
+
+function TeamCreatePage() {
+    const [params] = useSearchParams();
+    return <TeamCardCreate initialStreamId={params.get('streamId')} />;
+}
+
+function MeetingCreatePage() {
+    const { teamId } = useParams();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const user = useSelector(state => state.user.user);
+    const role = getPrimaryRole(user?.roles);
+    return <AppShell role={role}>
+        <h1>Планирование встречи</h1>
+        <MeetingCreate teamId={teamId} userRole={role} showSuccess onClose={() => navigate(
+            returnTarget(location.state, returnTarget({ from: location.state?.meetingFrom }, `/teamcard/${teamId}`)),
+            { state: location.state?.from || location.state?.returnTo ? location.state.returnState : location.state?.meetingReturnState || location.state?.teamReturnContext }
+        )} />
+    </AppShell>;
+}
+
+function ApplicationRoutes() {
+    const identity = useSelector(state => state.user.user);
+    const { pathname } = useLocation();
+    // OVERLORD has global backend access, not an implicit selected-organization workspace.
+    const unsupportedWorkspace = getPrimaryRole(identity?.roles) === 'OVERLORD' &&
+        !['/', '/after-login', '/no-access'].includes(pathname) &&
+        !/^\/(organizations|profile|ui-preview)(\/|$)/.test(pathname);
     return (
-        <Router>
-            <div>
-                <Routes>
+            <OrganizationIdentityContext.Provider value={identity}><RegistrationRequestsProvider user={identity}><div>
+                <RouteErrorBoundary>{unsupportedWorkspace ? <StatusPage kind="forbidden" /> : <Routes>
+                    {process.env.NODE_ENV === 'development' && <Route path="/ui-preview/roles" element={<React.Suspense fallback={<p>Загрузка предпросмотра…</p>}><RoleFrontendPreview /></React.Suspense>} />}
                     <Route path="/yandex-registration" element={<YandexRegistration />} />
                     <Route path="/social-registration" element={<YandexRegistration />} />
                     {/* Публичные маршруты (не требуют авторизации) */}
@@ -36,24 +114,40 @@ function App() {
                     <Route path="/after-login" element={<AfterLogin />} />
                     
                     {/* Защищённые маршруты (требуют авторизации) */}
+                    <Route path="/my-meetings" element={
+                        <ProtectedRoute requiredRole="TRACKER">
+                            <TrackerMeetingsPage />
+                        </ProtectedRoute>
+                    } />
+                    <Route path="/organizations" element={
+                        <ProtectedRoute requiredRole="OVERLORD">
+                            <ConnectedOrganizations />
+                        </ProtectedRoute>
+                    } />
+                    <Route path="/organizations/:organizationId" element={
+                        <ProtectedRoute requiredRole="OVERLORD"><ConnectedOrganizations /></ProtectedRoute>
+                    } />
                     <Route path="/meeting-create/:teamId" element={
                         <ProtectedRoute>
-                            <MeetingCreate />
+                            <MeetingCreatePage />
                         </ProtectedRoute>
                     } />
                     <Route path="/streams" element={
                         <ProtectedRoute>
-                            <Stream />
+                            <StreamsPage />
                         </ProtectedRoute>
+                    } />
+                    <Route path="/streams/:streamId" element={
+                        <ProtectedRoute><StreamDetailsPage /></ProtectedRoute>
                     } />
                     <Route path="/create-stream" element={
                         <ProtectedRoute>
-                            <CreateStream />
+                            <StreamFormPage />
                         </ProtectedRoute>
                     } />
                     <Route path="/edit-stream/:id" element={
                         <ProtectedRoute>
-                            <CreateStream />
+                            <StreamFormPage />
                         </ProtectedRoute>
                     } />
                     <Route path="/admin" element={
@@ -68,7 +162,7 @@ function App() {
                     } />
                     <Route path="/team-cards" element={
                         <ProtectedRoute>
-                            <TrackerPage />
+                            <TeamsPage />
                         </ProtectedRoute>
                     } />
                     <Route path="/team-cards-PR" element={
@@ -83,12 +177,15 @@ function App() {
                     } />
                     <Route path="/list-admins" element={
                         <ProtectedRoute>
-                            <AdminList />
+                            <AdministratorsPage />
                         </ProtectedRoute>
+                    } />
+                    <Route path="/registration-requests" element={
+                        <ProtectedRoute requiredRole="SUPER_ADMIN"><ConnectedRegistrationRequests /></ProtectedRoute>
                     } />
                     <Route path="/list-trackers" element={
                         <ProtectedRoute>
-                            <TrackerList />
+                            <TrackersPage />
                         </ProtectedRoute>
                     } />
                     <Route path="/metcard" element={
@@ -103,7 +200,12 @@ function App() {
                     } />
                     <Route path="/teamcard/create" element={
                         <ProtectedRoute>
-                            <TeamCardCreate />
+                            <TeamCreatePage />
+                        </ProtectedRoute>
+                    } />
+                    <Route path="/teamcard/:id/edit" element={
+                        <ProtectedRoute>
+                            <TeamCard />
                         </ProtectedRoute>
                     } />
                     <Route path="/teamcard/:id" element={
@@ -146,11 +248,17 @@ function App() {
                             <MeetingReportPage />
                         </ProtectedRoute>
                     } />
-                </Routes>
+                    <Route path="/no-access" element={<StatusPage kind="forbidden" />} />
+                    <Route path="*" element={<StatusPage />} />
+                </Routes>}</RouteErrorBoundary>
                 <FeedbackWidget />
-            </div>
-        </Router>
+            </div></RegistrationRequestsProvider></OrganizationIdentityContext.Provider>
     );
+}
+
+function App() {
+    const [router] = React.useState(() => createBrowserRouter([{ path: '*', element: <ApplicationRoutes /> }]));
+    return <RouterProvider router={router} />;
 }
 
 export default App;

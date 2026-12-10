@@ -1,1183 +1,194 @@
-import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import TeamCard from "./team-card-create";
-import { createBrowserRouter, RouterProvider } from "react-router-dom";
-import "@testing-library/jest-dom";
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
+import TeamCard from './team-card-create';
+import { fetchStreams, fetchTrackers, fetchUserInfo } from '../../services/requests';
 
-// Mock react-router-dom
-jest.mock("react-router-dom", () => ({
-  ...jest.requireActual("react-router-dom"),
-  useNavigate: jest.fn(),
-}));
+jest.mock('../app-shell/AppShell', () => function Shell({ children }) { return <main>{children}</main>; });
+jest.mock('react-router-dom', () => ({ ...jest.requireActual('react-router-dom'), useNavigate: jest.fn() }));
+jest.mock('../../services/requests', () => ({ fetchStreams: jest.fn(), fetchTrackers: jest.fn(), fetchUserInfo: jest.fn() }));
 
-// ========== ОПРЕДЕЛЕНИЯ ДЛЯ ТЕСТОВ ==========
-const TEAM_CARD = {
-  id: "42",
-  name: "Команда Икс",
-  username: "tracker1",
-  description: "Описание команды",
-  meetingRoomLink: "https://zoom.us/room/123",
-  readinessLevel: "3-5",
-  averageGrade: 4.75,
-  ntiMarkets: [{ id: 1, displayName: "Аэронет" }],
-  ntiMarketIds: [1],
-  streams: [{ id: "stream-1", name: "Поток Альфа", active: true, ntiMarkets: [{ id: 1, displayName: "Аэронет" }] }],
-};
+const currentUser = { username: 'anna', fullName: 'Анна Смирнова', roles: ['TRACKER'] };
+const markets = [1, 2, 3, 4].map(id => ({ id: String(id), displayName: `Рынок ${id}` }));
+const stream = { id: 'stream', name: 'Осень', active: true, endDate: '2099-12-31', ntiMarkets: markets };
+const tracker = { id: 'tracker', username: 'ivan', fullName: 'Иван Петров', enabled: true };
+const response = data => ({ ok: true, status: 200, json: async () => data });
+let navigate;
 
-const STREAM_WITH_MARKETS = {
-  id: "stream-1",
-  name: "Поток Альфа",
-  active: true,
-  ntiMarkets: [{ id: 1, displayName: "Аэронет" }, { id: 2, displayName: "Маринет" }]
-};
-
-const TEAM_WITH_MARKETS = {
-  ...TEAM_CARD,
-  ntiMarketIds: [1],
-  streams: [STREAM_WITH_MARKETS],
-  stream: STREAM_WITH_MARKETS,
-  ntiMarkets: [{ id: 1, displayName: "Аэронет" }]
-};
-
-// Общий мок fetch (исправлен: добавлены ntiMarkets для потока)
 beforeEach(() => {
-  global.fetch = jest.fn((url) => {
-    if (url.includes("/account/info")) {
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve({ roles: [], fullName: "Иван Иванов" }),
-      });
-    }
-
-    if (url.includes("/streams?page=0")) {
-      return Promise.resolve({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            content: [{ 
-              id: 1, 
-              name: "Stream 1", 
-              active: true, 
-              ntiMarkets: [{ id: 1, displayName: "Market 1" }]
-            }],
-          }),
-      });
-    }
-
-    if (url.includes("/streams/nti-markets")) {
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve([
-          { id: 1, displayName: "Market 1" },
-          { id: 2, displayName: "Market 2" },
-          { id: 3, displayName: "Market 3" },
-        ]),
-      });
-    }
-
-    if (url.includes("/users/trackers")) {
-      return Promise.resolve({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            content: [
-              {
-                id: 1,
-                fullName: "Трекер A",
-                username: "tracker1",
-                enabled: true,
-              },
-            ],
-          }),
-      });
-    }
-
-    if (url.includes("/team-card")) {
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve({ id: 42 }),
-      });
-    }
-
-    return Promise.resolve({
-      ok: true,
-      json: () => Promise.resolve({}),
-    });
-  });
+  jest.clearAllMocks();
+  navigate = jest.fn();
+  useNavigate.mockReturnValue(navigate);
+  fetchUserInfo.mockResolvedValue(response(currentUser));
+  fetchStreams.mockResolvedValue(response({ content: [stream], page: { totalPages: 1 } }));
+  fetchTrackers.mockResolvedValue(response({ content: [tracker], page: { totalPages: 1 } }));
+  global.fetch = jest.fn().mockResolvedValue(response({ id: 'new-team' }));
 });
 
-// Хелпер для рендера с маршрутизацией
-const router = createBrowserRouter(
-  [{ path: "/", element: <TeamCard /> }],
-  { future: { v7_startTransition: true, v7_relativeSplatPath: true } }
-);
+function mount(props = {}) {
+  return render(<MemoryRouter><TeamCard {...props} /></MemoryRouter>);
+}
 
-const renderComponent = () => render(<RouterProvider router={router} />);
+async function fill({ admin = false } = {}) {
+  const streamSelect = await screen.findByRole('combobox', { name: 'Поток *' });
+  fireEvent.change(streamSelect, { target: { value: 'stream' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Название команды *' }), { target: { value: 'Нейросканер' } });
+  if (admin) {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Трекер *' }), { target: { value: 'Иван' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Иван Петров @ivan' }));
+  }
+  fireEvent.click(screen.getByText('Выберите рынки'));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Рынок 1' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Уровень TRL *' }), { target: { value: '3-5' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ссылка на комнату для встреч *' }), { target: { value: 'https://meet.example.com/room' } });
+}
 
-test.each(['ADMIN', 'SUPER_ADMIN'])('requires a stream before %s can save a new team', async role => {
-  const defaultFetch = global.fetch;
-  global.fetch = jest.fn((url, options) => {
-    if (url.includes('/account/info')) return Promise.resolve({ ok: true, json: async () => ({ roles: [role], fullName: 'Admin' }) });
-    return defaultFetch(url, options);
-  });
-  renderComponent();
-  const button = await screen.findByRole('button', { name: 'Создать' });
-  expect(button).toBeDisabled();
-  expect(screen.queryByText('Привяжите к потоку')).not.toBeInTheDocument();
-  expect(button).toHaveStyle({ pointerEvents: 'none' });
-  fireEvent.pointerDown(button.parentElement);
-  expect(screen.getByText('Привяжите к потоку')).toHaveClass('error-message');
-  expect(button).toBeDisabled();
-  fireEvent.click(button);
-  expect(global.fetch.mock.calls.some(([url, options]) => url.includes('/team-card?') && options?.method === 'POST')).toBe(false);
-  fireEvent.click(screen.getByText('Привяжите к потоку'));
-  expect(screen.queryByText('Привяжите к потоку')).not.toBeInTheDocument();
-  fireEvent.pointerDown(button.parentElement);
-  expect(screen.getByText('Привяжите к потоку')).toBeInTheDocument();
-  fireEvent.click(screen.getByText('Поток', { selector: '.create-dropdown-toggle' }));
-  const streamOption = await screen.findByText('Stream 1');
-  fireEvent.click(streamOption.closest('.create-checkbox-item').querySelector('input[type="radio"]'));
-  expect(button).toBeEnabled();
-  expect(screen.queryByText('Привяжите к потоку')).not.toBeInTheDocument();
+test('preselects an active stream from the surrounding stream page and assigns the tracker automatically', async () => {
+  mount({ initialStreamId: 'stream' });
+  expect(await screen.findByRole('combobox', { name: 'Поток *' })).toHaveValue('stream');
+  expect(screen.getByRole('textbox', { name: 'Трекер' })).toHaveValue('Вы — Анна Смирнова');
+  expect(fetchTrackers).not.toHaveBeenCalled();
 });
 
-describe("TeamCard — создание карточки команды", () => {
-  it("рендерит поля ввода", async () => {
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Введите название команды/i)).toBeInTheDocument();
-      expect(screen.getByPlaceholderText(/Введите описание карточки команды/i)).toBeInTheDocument();
-    });
-  });
-
-  it("по умолчанию отображает имя трекера для не-админа", async () => {
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByDisplayValue("Иван Иванов")).toBeInTheDocument();
-    });
-  });
-
-  it("показывает ошибку, если поля не заполнены", async () => {
-    renderComponent();
-    fireEvent.click(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" }));
-    const streamOption = await screen.findByText('Stream 1');
-    fireEvent.click(streamOption.closest('.create-checkbox-item').querySelector('input[type="radio"]'));
-    const createBtn = await screen.findByText(/Создать/i);
-    fireEvent.click(createBtn);
-    await waitFor(() => {
-      expect(screen.getByText(/Название команды обязательно/i)).toBeInTheDocument();
-    });
-  });
-
-  it("открывает выпадающий список потоков", async () => {
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" }));
-    await waitFor(() => {
-      expect(screen.getByText(/Stream 1/i)).toBeInTheDocument();
-    });
-  });
-
-  it("корректно вводит текст в поля", async () => {
-    renderComponent();
-    const nameInput = await screen.findByPlaceholderText(/Введите название команды/i);
-    fireEvent.change(nameInput, { target: { value: "Моя Команда" } });
-    expect(nameInput).toHaveValue("Моя Команда");
-  });
-
-  it("открывает и выбирает TRL", async () => {
-    renderComponent();
-    fireEvent.click(screen.getByText(/TRL/i, { selector: ".create-dropdown-toggle" }));
-    const trlOption = await screen.findByText(/3-5/i);
-    const trlRadio = trlOption.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(trlRadio);
-    await waitFor(() => {
-      expect(trlRadio).toBeChecked();
-    });
-  });
-
-  it("фильтрует список трекеров админа при вводе поискового запроса", async () => {
-    fetch.mockImplementation((url) => {
-      if (url.includes("/account/info")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ roles: ["ADMIN"], fullName: "Admin User" }),
-        });
-      }
-      if (url.includes("/users/trackers")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              content: [
-                { id: 1, fullName: "Иван Иванов", username: "ivan", enabled: true },
-                { id: 2, fullName: "Мария Петрова", username: "maria", enabled: true },
-                { id: 3, fullName: "Отключённый Трекер", username: "disabled", enabled: false },
-              ],
-            }),
-        });
-      }
-      if (url.includes("/streams?page=0")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              content: [{ id: 1, name: "Stream 1", active: true, ntiMarkets: [{ id: 1, displayName: "Market 1" }] }],
-            }),
-        });
-      }
-      if (url.includes("/streams/nti-markets")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve([
-              { id: 1, displayName: "Market 1" },
-              { id: 2, displayName: "Market 2" },
-              { id: 3, displayName: "Market 3" },
-            ]),
-        });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-
-    renderComponent();
-
-    await waitFor(() => {
-      expect(screen.getByText(/Выберите трекера/i)).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText(/Выберите трекера/i));
-
-    const searchInput = await screen.findByPlaceholderText(/Поиск по ФИО/i);
-    fireEvent.click(searchInput);
-    expect(searchInput).toHaveFocus();
-
-    fireEvent.change(searchInput, { target: { value: "Мария" } });
-    expect(searchInput).toHaveValue("Мария");
-
-    await waitFor(() => {
-      expect(screen.getByText(/Мария Петрова/i)).toBeInTheDocument();
-      expect(screen.queryByText(/Иван Иванов/i)).not.toBeInTheDocument();
-    });
-  });
-
-  it("не падает при клике вне дропдауна трекеров", async () => {
-    fetch.mockImplementation((url) => {
-      if (url.includes("/account/info")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ roles: ["ADMIN"], fullName: "Admin User" }),
-        });
-      }
-      if (url.includes("/users/trackers")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              content: [
-                { id: 1, fullName: "Иван Иванов", username: "ivan", enabled: true },
-              ],
-            }),
-        });
-      }
-      if (url.includes("/streams?page=0")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              content: [{ id: 1, name: "Stream 1", active: true, ntiMarkets: [{ id: 1, displayName: "Market 1" }] }],
-            }),
-        });
-      }
-      if (url.includes("/streams/nti-markets")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve([{ id: 1, displayName: "Market 1" }]),
-        });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-
-    renderComponent();
-
-    await waitFor(() => {
-      expect(screen.getByText(/Выберите трекера/i)).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText(/Выберите трекера/i));
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Поиск по ФИО/i)).toBeInTheDocument();
-    });
-
-    fireEvent.mouseDown(document.body);
-
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Поиск по ФИО/i)).toBeInTheDocument();
-    });
-  });
-
-  it("открывает и закрывает dropdown при клике вне", async () => {
-    renderComponent();
-    fireEvent.click(screen.getByText(/TRL/i, { selector: ".create-dropdown-toggle" }));
-    await waitFor(() => {
-      expect(screen.getByText(/0-2/i)).toBeInTheDocument();
-    });
-    fireEvent.mouseDown(document.body);
-    await waitFor(() => {
-      expect(screen.queryByText(/0-2/i)).not.toBeInTheDocument();
-    });
-  });
-
-  it("отображает список трекеров для админа", async () => {
-    fetch.mockImplementation((url) => {
-      if (url.includes("/account/info")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ roles: ["ADMIN"], fullName: "Admin User" }),
-        });
-      }
-      if (url.includes("/users/trackers")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              content: [
-                {
-                  id: 1,
-                  fullName: "Трекер A",
-                  username: "tracker1",
-                  enabled: true,
-                },
-              ],
-            }),
-        });
-      }
-      if (url.includes("/streams?page=0")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              content: [{ id: 1, name: "Stream 1", active: true, ntiMarkets: [{ id: 1, displayName: "Market 1" }] }],
-            }),
-        });
-      }
-      if (url.includes("/streams/nti-markets")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve([{ id: 1, displayName: "Market 1" }]),
-        });
-      }
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve({}),
-      });
-    });
-
-    renderComponent();
-    
-    await waitFor(() => {
-      expect(screen.getByText(/Выберите трекера/i)).toBeInTheDocument();
-    });
-    
-    fireEvent.click(screen.getByText(/Выберите трекера/i));
-    
-    const trackerOption = await screen.findByText(/Трекер A/i);
-    fireEvent.click(trackerOption);
-    
-    expect(screen.getByText(/Трекер A/i)).toBeInTheDocument();
-  });
-
-  it("показывает сообщение при нажатии Запланировать", async () => {
-    renderComponent();
-    const button = await screen.findByText(/Запланировать/i);
-    fireEvent.click(button);
-    await waitFor(() => {
-      expect(screen.getByText(/Сначала создайте карточку команды/i)).toBeInTheDocument();
-    });
-  });
-
-  it("показывает ошибку при сбое запроса /account/info", async () => {
-    fetch.mockImplementationOnce(() => Promise.reject(new Error("Network error")));
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByText(/Ошибка при получении данных пользователя/i)).toBeInTheDocument();
-    });
-  });
-
-  it("показывает ошибку при сбое загрузки трекеров", async () => {
-    fetch.mockImplementation((url) => {
-      if (url.includes("/account/info")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ roles: ["ADMIN"], fullName: "Admin" }),
-        });
-      }
-      if (url.includes("/users/trackers")) {
-        return Promise.reject(new Error("fail"));
-      }
-      if (url.includes("/streams?page=0")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ content: [{ id: 1, name: "Stream 1", active: true, ntiMarkets: [{ id: 1, displayName: "Market 1" }] }] }),
-        });
-      }
-      if (url.includes("/streams/nti-markets")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve([{ id: 1, displayName: "Market 1" }]),
-        });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByText(/Ошибка при загрузке трекеров/i)).toBeInTheDocument();
-    });
-  });
-
-  it("перенаправляет на страницу карточки после создания", async () => {
-    const navigate = jest.fn();
-    jest.mocked(require("react-router-dom").useNavigate).mockReturnValue(navigate);
-    renderComponent();
-
-    fireEvent.change(screen.getByPlaceholderText(/Введите название команды/i), {
-      target: { value: "Тестовая команда" },
-    });
-
-    fireEvent.change(screen.getByPlaceholderText(/https:\/\/webinar\.tusur\.ru/i), {
-      target: { value: "https://test.link" },
-    });
-
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-    const market1Label = await screen.findByText(/Market 1/i);
-    const market1Checkbox = market1Label.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(market1Checkbox);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Market 1/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText(/TRL/i, { selector: ".create-dropdown-toggle" }));
-    const trlLabel = await screen.findByText(/3-5/i);
-    const trlRadio = trlLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(trlRadio);
-    await waitFor(() => {
-      expect(trlRadio).toBeChecked();
-    });
-
-    fireEvent.click(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" }));
-    const streamLabel = await screen.findByText(/Stream 1/i);
-    const streamRadio = streamLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(streamRadio);
-    await waitFor(() => {
-      expect(streamRadio).toBeChecked();
-    });
-
-    fireEvent.click(screen.getByText(/Создать/i));
-
-    await waitFor(() => {
-      const fetchCall = global.fetch.mock.calls.find((call) => call[0].includes("/team-card"));
-      expect(fetchCall).toBeDefined();
-      const body = JSON.parse(fetchCall[1].body);
-      expect(body.ntiMarketIds).toEqual([1]);
-    });
-
-    await waitFor(() => {
-      expect(navigate).toHaveBeenCalledWith("/teamcard/42", { state: { streamId: 1 } });
-    });
-  });
+test('does not offer completed or inactive streams and reads every stream page', async () => {
+  fetchStreams.mockResolvedValueOnce(response({ content: [stream, { ...stream, id: 'inactive', name: 'Неактивный', active: false }], page: { totalPages: 2 } }))
+    .mockResolvedValueOnce(response({ content: [{ ...stream, id: 'old', name: 'Завершённый', endDate: '2020-01-01' }], page: { totalPages: 2 } }));
+  mount({ initialStreamId: 'old' });
+  const select = await screen.findByRole('combobox', { name: 'Поток *' });
+  expect(select).toHaveValue('');
+  expect(screen.queryByRole('option', { name: 'Неактивный' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Завершённый' })).not.toBeInTheDocument();
+  expect(fetchStreams).toHaveBeenCalledTimes(2);
 });
 
-describe("TeamCard — валидация формы для админа", () => {
-  it("показывает ошибку, если админ не выбрал трекера", async () => {
-    fetch.mockImplementation((url) => {
-      if (url.includes("/account/info")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ roles: ["ADMIN"], fullName: "Admin User" }),
-        });
-      }
-      if (url.includes("/streams?page=0")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ content: [{ id: 1, name: "Stream 1", active: true, ntiMarkets: [{ id: 1, displayName: "Market 1" }] }] }),
-        });
-      }
-      if (url.includes("/streams/nti-markets")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve([{ id: 1, displayName: "Market 1" }]),
-        });
-      }
-      if (url.includes("/users/trackers")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              content: [
-                {
-                  id: 1,
-                  fullName: "Трекер A",
-                  username: "tracker1",
-                  enabled: true,
-                },
-              ],
-            }),
-        });
-      }
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve({}),
-      });
-    });
-
-    renderComponent();
-
-    await waitFor(() => {
-      expect(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-    });
-
-    fireEvent.change(screen.getByPlaceholderText(/Введите название команды/i), {
-      target: { value: "Тестовая команда" },
-    });
-
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-    const marketLabel = await screen.findByText(/Market 1/i);
-    const marketCheckbox = marketLabel.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(marketCheckbox);
-
-    fireEvent.click(screen.getByText(/TRL/i, { selector: ".create-dropdown-toggle" }));
-    const trlLabel = await screen.findByText(/3-5/i);
-    const trlRadio = trlLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(trlRadio);
-
-    fireEvent.click(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" }));
-    const streamLabel = await screen.findByText(/Stream 1/i);
-    const streamRadio = streamLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(streamRadio);
-
-    fireEvent.click(screen.getByText(/Создать/i));
-
-    await waitFor(() => {
-      const errorMessage = screen.getByText((content, element) => {
-        return element.classList?.contains('error-message') && 
-               content.includes('Выберите трекера');
-      });
-      expect(errorMessage).toBeInTheDocument();
-    });
-  });
-
-  it("не показывает ошибку выбора трекера для обычного пользователя", async () => {
-    fetch.mockImplementation((url) => {
-      if (url.includes("/account/info")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ roles: [], fullName: "Обычный пользователь" }),
-        });
-      }
-      if (url.includes("/streams?page=0")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ content: [{ id: 1, name: "Stream 1", active: true, ntiMarkets: [{ id: 1, displayName: "Market 1" }] }] }),
-        });
-      }
-      if (url.includes("/streams/nti-markets")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve([{ id: 1, displayName: "Market 1" }]),
-        });
-      }
-      if (url.includes("/team-card")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ id: 42 }),
-        });
-      }
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve({}),
-      });
-    });
-
-    renderComponent();
-
-    await waitFor(() => {
-      expect(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-    });
-
-    fireEvent.change(screen.getByPlaceholderText(/Введите название команды/i), {
-      target: { value: "Тестовая команда" },
-    });
-
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-    const marketLabel = await screen.findByText(/Market 1/i);
-    const marketCheckbox = marketLabel.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(marketCheckbox);
-
-    fireEvent.click(screen.getByText(/TRL/i, { selector: ".create-dropdown-toggle" }));
-    const trlLabel = await screen.findByText(/3-5/i);
-    const trlRadio = trlLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(trlRadio);
-
-    fireEvent.click(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" }));
-    const streamLabel = await screen.findByText(/Stream 1/i);
-    const streamRadio = streamLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(streamRadio);
-
-    fireEvent.click(screen.getByText(/Создать/i));
-
-    await waitFor(() => {
-      expect(screen.queryByText(/Выберите трекера/i)).not.toBeInTheDocument();
-    });
-  });
+test('requires every mandatory field and focuses the stream before making any write', async () => {
+  mount();
+  await screen.findByRole('combobox', { name: 'Поток *' });
+  fireEvent.click(screen.getByRole('button', { name: 'Создать команду' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Проверьте выделенные поля');
+  expect(screen.getByRole('combobox', { name: 'Поток *' })).toHaveFocus();
+  expect(global.fetch).not.toHaveBeenCalled();
 });
 
-describe("TeamCard — выбор рынков НТИ", () => {
-  beforeEach(() => {
-    fetch.mockImplementation((url) => {
-      if (url.includes("/account/info")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ roles: [], fullName: "Иван Иванов" }),
-        });
-      }
-      if (url.includes("/streams?page=0")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ content: [{ id: 1, name: "Stream 1", active: true, ntiMarkets: [{ id: 1, displayName: "Market 1" }] }] }),
-        });
-      }
-      if (url.includes("/streams/nti-markets")) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve([
-              { id: 1, displayName: "Market 1" },
-              { id: 2, displayName: "Market 2" },
-              { id: 3, displayName: "Market 3" },
-            ]),
-        });
-      }
-      if (url.includes("/team-card")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ id: 42 }),
-        });
-      }
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve({}),
-      });
-    });
-  });
-
-  it("отображает выпадающий список рынков НТИ", async () => {
-    renderComponent();
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-    await waitFor(() => {
-      expect(screen.getByText(/Market 1/i)).toBeInTheDocument();
-      expect(screen.getByText(/Market 2/i)).toBeInTheDocument();
-      expect(screen.getByText(/Market 3/i)).toBeInTheDocument();
-    });
-  });
-
-  it("позволяет выбрать несколько рынков НТИ", async () => {
-    renderComponent();
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-
-    const market1Label = await screen.findByText(/Market 1/i);
-    const market1Checkbox = market1Label.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(market1Checkbox);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Market 1/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-      expect(market1Checkbox).toBeChecked();
-    });
-
-    const market2Label = await screen.findByText(/Market 2/i);
-    const market2Checkbox = market2Label.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(market2Checkbox);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Market 1, Market 2/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-      expect(market2Checkbox).toBeChecked();
-    });
-  });
-
-  it("позволяет снять выбор рынка НТИ", async () => {
-    renderComponent();
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-
-    const market1Label = await screen.findByText(/Market 1/i);
-    const market1Checkbox = market1Label.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(market1Checkbox);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Market 1/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-    });
-
-    fireEvent.click(market1Checkbox);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-      expect(market1Checkbox).not.toBeChecked();
-    });
-  });
-
-  it("отображает '+N' при выборе более 2 рынков", async () => {
-    renderComponent();
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-
-    const market1Label = await screen.findByText(/Market 1/i);
-    const market1Checkbox = market1Label.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(market1Checkbox);
-
-    const market2Label = await screen.findByText(/Market 2/i);
-    const market2Checkbox = market2Label.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(market2Checkbox);
-
-    const market3Label = await screen.findByText(/Market 3/i);
-    const market3Checkbox = market3Label.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(market3Checkbox);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Market 1, Market 2 \+1/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-      expect(market1Checkbox).toBeChecked();
-      expect(market2Checkbox).toBeChecked();
-      expect(market3Checkbox).toBeChecked();
-    });
-  });
-
-  it("показывает ошибку, если не выбран ни один рынок НТИ", async () => {
-    renderComponent();
-    fireEvent.change(screen.getByPlaceholderText(/Введите название команды/i), {
-      target: { value: "Тестовая команда" },
-    });
-    fireEvent.click(screen.getByText(/TRL/i, { selector: ".create-dropdown-toggle" }));
-    const trlLabel = await screen.findByText(/3-5/i);
-    const trlRadio = trlLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(trlRadio);
-    fireEvent.click(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" }));
-    const streamLabel = await screen.findByText(/Stream 1/i);
-    const streamRadio = streamLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(streamRadio);
-    fireEvent.click(screen.getByText(/Создать/i));
-    await waitFor(() => {
-      expect(screen.getByText(/Выберите хотя бы один рынок НТИ/i)).toBeInTheDocument();
-    });
-  });
-
-  it("отправляет корректные ntiMarketIds при создания команды", async () => {
-    const navigate = jest.fn();
-    jest.mocked(require("react-router-dom").useNavigate).mockReturnValue(navigate);
-    
-    renderComponent();
-
-    fireEvent.change(screen.getByPlaceholderText(/Введите название команды/i), {
-      target: { value: "Тестовая команда" },
-    });
-
-    fireEvent.change(screen.getByPlaceholderText(/https:\/\/webinar\.tusur\.ru/i), {
-      target: { value: "https://test.link" },
-    });
-
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-    const market1Label = await screen.findByText(/Market 1/i);
-    const market1Checkbox = market1Label.closest(".create-checkbox-item").querySelector('input[type="checkbox"]');
-    fireEvent.click(market1Checkbox);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Market 1/i, { selector: ".create-dropdown-toggle" })).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText(/TRL/i, { selector: ".create-dropdown-toggle" }));
-    const trlLabel = await screen.findByText(/3-5/i);
-    const trlRadio = trlLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(trlRadio);
-    await waitFor(() => {
-      expect(trlRadio).toBeChecked();
-    });
-
-    fireEvent.click(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" }));
-    const streamLabel = await screen.findByText(/Stream 1/i);
-    const streamRadio = streamLabel.closest(".create-checkbox-item").querySelector('input[type="radio"]');
-    fireEvent.click(streamRadio);
-    await waitFor(() => {
-      expect(streamRadio).toBeChecked();
-    });
-
-    fireEvent.click(screen.getByText(/Создать/i));
-
-    await waitFor(() => {
-      const fetchCall = global.fetch.mock.calls.find((call) => call[0].includes("/team-card"));
-      expect(fetchCall).toBeDefined();
-      const body = JSON.parse(fetchCall[1].body);
-      expect(body.ntiMarketIds).toEqual([1]);
-    });
-
-    await waitFor(() => {
-      expect(navigate).toHaveBeenCalledWith("/teamcard/42", { state: { streamId: 1 } });
-    });
-  });
+test('allows only three markets and resets dependent markets when switching streams', async () => {
+  fetchStreams.mockResolvedValue(response({ content: [stream, { ...stream, id: 'second', name: 'Второй', ntiMarkets: [markets[3]] }] }));
+  mount();
+  await fill();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Рынок 2' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Рынок 3' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Рынок 4' }));
+  expect(screen.getByRole('checkbox', { name: 'Рынок 4' })).not.toBeChecked();
+  expect(screen.getByText('Нельзя выбрать больше 3 рынков НТИ')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Поток *' }), { target: { value: 'second' } });
+  fireEvent.click(screen.getByText('Выберите рынки'));
+  expect(screen.queryByRole('checkbox', { name: 'Рынок 1' })).not.toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'Рынок 4' })).not.toBeChecked();
 });
 
-describe('TeamCard — покрытие непокрытых строк', () => {
-  test('покрывает setError("Нельзя выбрать более 3-х рынков")', async () => {
-    const originalFetch = global.fetch;
-    global.fetch = jest.fn((url, options) => {
-      if (url.includes("/streams/nti-markets")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve([
-            { id: 1, displayName: "Market 1" },
-            { id: 2, displayName: "Market 2" },
-            { id: 3, displayName: "Market 3" },
-            { id: 4, displayName: "Market 4" },
-          ]),
-        });
-      }
-      return originalFetch(url);
-    });
-
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Введите название команды/i)).toBeInTheDocument();
-    });
-
-    fireEvent.change(screen.getByPlaceholderText(/Введите название команды/i), {
-      target: { value: "Тест" },
-    });
-    fireEvent.change(screen.getByPlaceholderText(/https:\/\/webinar\.tusur\.ru/i), {
-      target: { value: "https://test.link" },
-    });
-
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-    const marketLabels = await screen.findAllByText(/Market \d/);
-    for (let i = 0; i < 4 && i < marketLabels.length; i++) {
-      const checkbox = marketLabels[i].closest('.create-checkbox-item').querySelector('input[type="checkbox"]');
-      if (checkbox && !checkbox.checked) fireEvent.click(checkbox);
-    }
-    await waitFor(() => {
-      expect(screen.getByText(/Нельзя выбрать более 3-х/i)).toBeInTheDocument();
-    });
-    global.fetch = originalFetch;
-  });
-
-  test('покрывает очистку ошибки при выборе подходящего рынка', async () => {
-    const originalFetch = global.fetch;
-    global.fetch = jest.fn((url, options) => {
-      if (url.includes("/streams/nti-markets")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve([
-            { id: 1, displayName: "Market 1" },
-            { id: 2, displayName: "Market 2" },
-          ]),
-        });
-      }
-      if (url.includes("/streams?page=0")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ content: [{ id: 1, name: "Stream 1", active: true, ntiMarkets: [{ id: 1, displayName: "Market 1" }] }] }),
-        });
-      }
-      return originalFetch(url);
-    });
-
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Введите название команды/i)).toBeInTheDocument();
-    });
-
-    fireEvent.change(screen.getByPlaceholderText(/Введите название команды/i), {
-      target: { value: "Тест" },
-    });
-    fireEvent.change(screen.getByPlaceholderText(/https:\/\/webinar\.tusur\.ru/i), {
-      target: { value: "https://test.link" },
-    });
-
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: ".create-dropdown-toggle" }));
-    const market2Label = await screen.findByText(/Market 2/i);
-    const market2Checkbox = market2Label.closest('.create-checkbox-item').querySelector('input[type="checkbox"]');
-    fireEvent.click(market2Checkbox);
-
-    fireEvent.click(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" }));
-    const streamLabel = await screen.findByText(/Stream 1/i);
-    const streamRadio = streamLabel.closest('.create-checkbox-item').querySelector('input[type="radio"]');
-    fireEvent.click(streamRadio);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Хотя бы один рынок НТИ/i)).toBeInTheDocument();
-    });
-
-    const market1Label = await screen.findByText(/Market 1/i);
-    const market1Checkbox = market1Label.closest('.create-checkbox-item').querySelector('input[type="checkbox"]');
-    fireEvent.click(market1Checkbox);
-
-    await waitFor(() => {
-      expect(screen.queryByText(/Хотя бы один рынок НТИ/i)).not.toBeInTheDocument();
-    });
-
-    global.fetch = originalFetch;
-  });
+test('creates a tracker team with the existing payload and without an administrator username query', async () => {
+  mount();
+  await fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Создать команду' }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/teamcard/new-team', { replace: true, state: { from: '/team-cards', streamId: 'stream' } }));
+  const [url, options] = global.fetch.mock.calls[0];
+  expect(new URL(url).pathname).toBe('/backend/api/v1/team-card');
+  expect(new URL(url).searchParams.has('username')).toBe(false);
+  expect(options.credentials).toBe('include');
+  expect(JSON.parse(options.body)).toEqual({ name: 'Нейросканер', description: '', meetingRoomLink: 'https://meet.example.com/room',
+    ntiMarketIds: ['1'], readinessLevel: '3-5', trackerFullName: 'Анна Смирнова' });
 });
 
-// ========== ФИНАЛЬНЫЕ ТЕСТЫ ДЛЯ 80% ПОКРЫТИЯ (team-card-create) ==========
-describe('Final coverage for team-card-create.js', () => {
-  beforeEach(() => {
-    global.fetch = jest.fn((url) => {
-      if (url.includes('/account/info')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ roles: [], fullName: 'User' }) });
-      }
-      if (url.includes('/streams?page=0')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [{ id: 1, name: 'Stream 1', active: true }] }) });
-      }
-      if (url.includes('/streams/nti-markets')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([{ id: 1, displayName: 'Market 1' }]) });
-      }
-      if (url.includes('/users/trackers')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [] }) });
-      }
-      if (url.includes('/team-card')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: 42 }) });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-  });
-
-  test('covers setError for more than 3 markets', async () => {
-    global.fetch = jest.fn((url) => {
-      if (url.includes('/streams/nti-markets')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([
-          { id: 1, displayName: 'Market 1' },
-          { id: 2, displayName: 'Market 2' },
-          { id: 3, displayName: 'Market 3' },
-          { id: 4, displayName: 'Market 4' },
-        ]) });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Введите название команды/i)).toBeInTheDocument();
-    });
-    fireEvent.change(screen.getByPlaceholderText(/Введите название команды/i), { target: { value: 'Team' } });
-    fireEvent.change(screen.getByPlaceholderText(/https:\/\/webinar\.tusur\.ru/i), { target: { value: 'https://link.com' } });
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: '.create-dropdown-toggle' }));
-    const checkboxes = await screen.findAllByRole('checkbox');
-    for (let i = 0; i < 4 && i < checkboxes.length; i++) {
-      fireEvent.click(checkboxes[i]);
-    }
-    await waitFor(() => {
-      expect(screen.getByText(/Нельзя выбрать более 3-х/i)).toBeInTheDocument();
-    });
-  });
-
-  test('covers error clearing when matching market selected', async () => {
-    global.fetch = jest.fn((url) => {
-      if (url.includes('/streams/nti-markets')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([
-          { id: 1, displayName: 'Market 1' },
-          { id: 2, displayName: 'Market 2' },
-        ]) });
-      }
-      if (url.includes('/streams?page=0')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [{ id: 1, name: 'Stream 1', active: true, ntiMarkets: [{ id: 1, displayName: 'Market 1' }] }] }) });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Введите название команды/i)).toBeInTheDocument();
-    });
-    fireEvent.change(screen.getByPlaceholderText(/Введите название команды/i), { target: { value: 'Team' } });
-    fireEvent.change(screen.getByPlaceholderText(/https:\/\/webinar\.tusur\.ru/i), { target: { value: 'https://link.com' } });
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: '.create-dropdown-toggle' }));
-    const market2 = await screen.findByText(/Market 2/i);
-    const market2Checkbox = market2.closest('.create-checkbox-item').querySelector('input[type="checkbox"]');
-    fireEvent.click(market2Checkbox);
-    fireEvent.click(screen.getByText(/Поток/i, { selector: '.create-dropdown-toggle' }));
-    const streamRadio = (await screen.findByText(/Stream 1/i)).closest('.create-checkbox-item').querySelector('input[type="radio"]');
-    fireEvent.click(streamRadio);
-    await waitFor(() => {
-      expect(screen.getByText(/Хотя бы один рынок/i)).toBeInTheDocument();
-    });
-    const market1 = await screen.findByText(/Market 1/i);
-    const market1Checkbox = market1.closest('.create-checkbox-item').querySelector('input[type="checkbox"]');
-    fireEvent.click(market1Checkbox);
-    await waitFor(() => {
-      expect(screen.queryByText(/Хотя бы один рынок/i)).not.toBeInTheDocument();
-    });
-  });
-
-  test('covers streams fetch error', async () => {
-    global.fetch = jest.fn((url) => {
-      if (url.includes('/streams?page=0')) {
-        return Promise.reject(new Error('Streams error'));
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByText(/Ошибка при загрузке потоков/i)).toBeInTheDocument();
-    });
-  });
-
-  test('covers nti-markets fetch error', async () => {
-    global.fetch = jest.fn((url) => {
-      if (url.includes('/streams/nti-markets')) {
-        return Promise.reject(new Error('Markets error'));
-      }
-      if (url.includes('/account/info')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ roles: [], fullName: 'User' }) });
-      }
-      if (url.includes('/streams?page=0')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [] }) });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByText(/Ошибка при загрузке рынков НТИ/i)).toBeInTheDocument();
-    });
-  });
-
-  test('covers close error message click', async () => {
-    renderComponent();
-    fireEvent.click(screen.getByText('Поток', { selector: '.create-dropdown-toggle' }));
-    const streamOption = await screen.findByText('Stream 1');
-    fireEvent.click(streamOption.closest('.create-checkbox-item').querySelector('input[type="radio"]'));
-    fireEvent.click(screen.getByRole('button', { name: /создать/i }));
-    await waitFor(() => {
-      expect(screen.getByText(/Название команды обязательно/i)).toBeInTheDocument();
-    });
-    const errorButton = screen.getByRole('button', { name: /Название команды обязательно/i });
-    fireEvent.click(errorButton);
-    await waitFor(() => {
-      expect(screen.queryByText(/Название команды обязательно/i)).not.toBeInTheDocument();
-    });
-  });
-
-  test('covers keyboard events for tracker dropdown', async () => {
-    global.fetch = jest.fn((url) => {
-      if (url.includes('/account/info')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ roles: ['ADMIN'], fullName: 'Admin' }) });
-      }
-      if (url.includes('/users/trackers')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [{ id: 1, fullName: 'Tracker A', username: 'tracker', enabled: true }] }) });
-      }
-      if (url.includes('/streams?page=0')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [{ id: 1, name: 'Stream 1', active: true }] }) });
-      }
-      if (url.includes('/streams/nti-markets')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([{ id: 1, displayName: 'Market 1' }]) });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByText(/Выберите трекера/i)).toBeInTheDocument();
-    });
-    const trackerButton = screen.getByText(/Выберите трекера/i);
-    fireEvent.keyDown(trackerButton, { key: 'Enter', code: 'Enter' });
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Поиск по ФИО/i)).toBeInTheDocument();
-    });
-    fireEvent.keyDown(trackerButton, { key: ' ', code: 'Space' });
-    expect(document.querySelector('.create-card-container')).toBeInTheDocument();
-  });
+test('uses only active trackers and the administrator creation endpoint', async () => {
+  fetchUserInfo.mockResolvedValue(response({ ...currentUser, roles: ['ROLE_ADMIN'] }));
+  fetchTrackers.mockResolvedValue(response({ content: [tracker, { ...tracker, username: 'disabled', fullName: 'Отключённый', enabled: false }] }));
+  mount();
+  await fill({ admin: true });
+  expect(screen.queryByRole('button', { name: 'Отключённый (@disabled)' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Создать команду' }));
+  await waitFor(() => expect(navigate).toHaveBeenCalled());
+  const url = new URL(global.fetch.mock.calls[0][0]);
+  expect(url.pathname).toBe('/backend/api/v1/admin/team-card');
+  expect(url.searchParams.get('username')).toBe('ivan');
+  expect(fetchStreams.mock.calls[0][0].admin).toBe(true);
 });
 
-// ========== ПОКРЫТИЕ ПОСЛЕДНИХ НЕПОКРЫТЫХ СТРОК ==========
-describe('Final missing coverage for create', () => {
-  test('covers streams fetch error', async () => {
-    global.fetch = jest.fn((url) => {
-      if (url.includes('/streams?page=0')) {
-        return Promise.reject(new Error('Streams error'));
-      }
-      if (url.includes('/account/info')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ roles: [], fullName: 'User' }) });
-      }
-      if (url.includes('/streams/nti-markets')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByText(/Ошибка при загрузке потоков/i)).toBeInTheDocument();
-    });
-  });
+test('does not accept a typed tracker that is not in the active catalog', async () => {
+  fetchUserInfo.mockResolvedValue(response({ ...currentUser, roles: ['ADMIN'] }));
+  mount();
+  await fill({ admin: true });
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Трекер *' }), { target: { value: 'Неизвестный' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Создать команду' }));
+  expect(screen.getByText('Выберите трекера из списка')).toBeInTheDocument();
+  expect(global.fetch).not.toHaveBeenCalled();
+});
 
-  test('covers nti-markets fetch error', async () => {
-    global.fetch = jest.fn((url) => {
-      if (url.includes('/streams/nti-markets')) {
-        return Promise.reject(new Error('Markets error'));
-      }
-      if (url.includes('/account/info')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ roles: [], fullName: 'User' }) });
-      }
-      if (url.includes('/streams?page=0')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [] }) });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByText(/Ошибка при загрузке рынков НТИ/i)).toBeInTheDocument();
-    });
-  });
+test('searches trackers by name and login across loaded pages, then selects with the keyboard', async () => {
+  fetchUserInfo.mockResolvedValue(response({ ...currentUser, roles: ['ADMIN'] }));
+  fetchTrackers.mockResolvedValueOnce(response({ content: [tracker], page: { totalPages: 2 } }))
+    .mockResolvedValueOnce(response({ content: [{ ...tracker, username: 'olga', fullName: 'Ольга Соколова' }], page: { totalPages: 2 } }));
+  mount();
+  const input = await screen.findByRole('searchbox', { name: 'Трекер *' });
+  fireEvent.click(input);
+  expect(screen.getAllByRole('button', { name: /@/ })).toHaveLength(2);
+  const choice = screen.getByRole('button', { name: 'Иван Петров @ivan' });
+  fireEvent.blur(input, { relatedTarget: choice });
+  expect(choice).toBeVisible();
+  fireEvent.change(input, { target: { value: 'сОкОл' } });
+  expect(screen.getByRole('button', { name: 'Ольга Соколова @olga' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Иван Петров @ivan' })).not.toBeInTheDocument();
+  fireEvent.change(input, { target: { value: '@OLGA' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(input).toHaveValue('Ольга Соколова (@olga)');
+  expect(screen.queryByRole('group', { name: 'Трекеры' })).not.toBeInTheDocument();
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(fetchTrackers).toHaveBeenCalledTimes(2);
+});
 
-  test('covers setError("") after creating error and clicking error button', async () => {
-    renderComponent();
-    fireEvent.click(screen.getByText(/Поток/i, { selector: ".create-dropdown-toggle" }));
-    const streamOption = await screen.findByText('Stream 1');
-    fireEvent.click(streamOption.closest('.create-checkbox-item').querySelector('input[type="radio"]'));
-    const createBtn = await screen.findByText(/Создать/i);
-    fireEvent.click(createBtn);
-    await waitFor(() => {
-      expect(screen.getByText(/Название команды обязательно/i)).toBeInTheDocument();
-    });
-    const errorButton = screen.getByText(/Название команды обязательно/i);
-    fireEvent.click(errorButton);
-    await waitFor(() => {
-      expect(screen.queryByText(/Название команды обязательно/i)).not.toBeInTheDocument();
-    });
-  });
+test('shows empty search feedback and dismisses the tracker menu without changing the selection', async () => {
+  fetchUserInfo.mockResolvedValue(response({ ...currentUser, roles: ['ADMIN'] }));
+  mount();
+  const input = await screen.findByRole('searchbox', { name: 'Трекер *' });
+  fireEvent.change(input, { target: { value: 'Нет такого трекера' } });
+  expect(screen.getByRole('status')).toHaveTextContent('Трекеры не найдены');
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(screen.queryByRole('group', { name: 'Трекеры' })).not.toBeInTheDocument();
+  fireEvent.click(input);
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole('group', { name: 'Трекеры' })).not.toBeInTheDocument();
+  expect(input).toHaveValue('Нет такого трекера');
+});
 
-  test('covers handleMarketSelect when selecting more than 3 markets', async () => {
-    global.fetch = jest.fn((url) => {
-      if (url.includes('/streams/nti-markets')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([
-          { id: 1, displayName: 'Market 1' },
-          { id: 2, displayName: 'Market 2' },
-          { id: 3, displayName: 'Market 3' },
-          { id: 4, displayName: 'Market 4' },
-        ]) });
-      }
-      if (url.includes('/account/info')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ roles: [], fullName: 'User' }) });
-      }
-      if (url.includes('/streams?page=0')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [] }) });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-    renderComponent();
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Введите название команды/i)).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByText(/Рынки НТИ/i, { selector: '.create-dropdown-toggle' }));
-    const checkboxes = await screen.findAllByRole('checkbox');
-    for (let i = 0; i < 4 && i < checkboxes.length; i++) {
-      fireEvent.click(checkboxes[i]);
-    }
-    await waitFor(() => {
-      expect(screen.getByText(/Нельзя выбрать более 3-х/i)).toBeInTheDocument();
-    });
-  });
+// eslint-disable-next-line no-script-url -- boundary validation must reject script URLs.
+test.each(['javascript:alert(1)', 'ftp://example.com/room', 'meet.example.com'])('rejects unsafe or incomplete meeting room URL %s', async room => {
+  mount();
+  await fill();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ссылка на комнату для встреч *' }), { target: { value: room } });
+  fireEvent.click(screen.getByRole('button', { name: 'Создать команду' }));
+  expect(screen.getByText('Введите полную ссылку на комнату: https://…')).toBeInTheDocument();
+  expect(global.fetch).not.toHaveBeenCalled();
+});
 
+test('keeps the form on API validation error and permits a retry without a duplicate in-flight request', async () => {
+  let finish;
+  global.fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  mount();
+  await fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Создать команду' }));
+  const saving = screen.getByRole('button', { name: 'Создаём…' });
+  expect(saving).toBeDisabled();
+  fireEvent.click(saving);
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  finish({ ok: false, status: 400, json: async () => ({ message: 'Название занято' }) });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Название занято');
+  expect(screen.getByRole('textbox', { name: 'Название команды *' })).toHaveValue('Нейросканер');
+  expect(screen.getByRole('button', { name: 'Создать команду' })).toBeEnabled();
+});
+
+test('retries loading without rendering an unsafe usable form when catalogs fail', async () => {
+  fetchStreams.mockRejectedValueOnce(new Error('Нет соединения'));
+  mount();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Нет соединения');
+  expect(screen.queryByRole('button', { name: 'Создать команду' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+  expect(await screen.findByRole('combobox', { name: 'Поток *' })).toBeInTheDocument();
 });

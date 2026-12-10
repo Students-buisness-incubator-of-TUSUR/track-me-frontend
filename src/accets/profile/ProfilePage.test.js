@@ -1,725 +1,234 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ProfilePage from './ProfilePage';
-import { BrowserRouter } from 'react-router-dom';
-import { MemoryRouter, Routes, Route } from "react-router-dom";
-import { fetchTeams, fetchUserInfo, fetchUserPhoto, updateUserInfo, updateUserPhoto } from "../../services/requests";
-import InputBox from '../input-box/input-box';
-import { ReactComponent as CloseIcon } from '../../files/close.svg'
-import { ReactComponent as UploadIcon } from '../../files/upload.svg'
+import { fetchTeams, fetchUserInfo, fetchUserPhoto, updateUserInfo, updateUserPhoto } from '../../services/requests';
 
-jest.mock('../../files/close.svg', () => ({
-  ReactComponent: () => <svg>CloseIcon</svg>
-}));
-jest.mock('../../files/upload.svg', () => ({
-  ReactComponent: () => <svg>UploadIcon</svg>
-}));
-jest.mock('../../files/no-user-photo.png', () => 'no-user-photo.png');
-jest.mock('../header/header', () => () => <div>Header</div>);
-
-jest.mock('../input-box/input-box', () => {
-  return function MockInputBox({ placeholder, type, name, value, onChange, readOnly }) {
-    return (
-      <input
-        placeholder={placeholder}
-        type={type}
-        name={name}
-        value={value}
-        onChange={onChange}
-        readOnly={readOnly}
-        data-testid={`input-${name}`}
-      />
-    );
-  };
-});
-
+jest.mock('../app-shell/AppShell', () => function Shell({ children }) { return <main>{children}</main>; });
 jest.mock('../../services/requests', () => ({
-  fetchTeams: jest.fn(),
-  fetchUserInfo: jest.fn(),
-  fetchUserPhoto: jest.fn(),
-  updateUserInfo: jest.fn(),
-  updateUserPhoto: jest.fn(),
+  fetchTeams: jest.fn(), fetchUserInfo: jest.fn(), fetchUserPhoto: jest.fn(),
+  updateUserInfo: jest.fn(), updateUserPhoto: jest.fn(),
 }));
 
+const user = { username: 'anna', fullName: 'Анна Смирнова', email: 'anna@example.com',
+  phoneNumber: '+79135551234', roles: ['TRACKER'], avatarUrl: '/avatar/anna', enabled: true };
+const other = { ...user, username: 'ivan', fullName: 'Иван Петров', email: 'ivan@example.com' };
+const response = data => ({ ok: true, status: 200, json: async () => data });
+const blobResponse = () => ({ ok: true, status: 200, blob: async () => new Blob(['photo'], { type: 'image/png' }) });
 
-const mockUserData = {
-  username: 'testuser',
-  fullName: 'Иван Иванов',
-  email: 'test@example.com',
-  phoneNumber: '+71234567890',
-  roles: ['TRACKER']
-};
+function OriginState() {
+  return <output data-testid="origin-state">{JSON.stringify(useLocation().state)}</output>;
+}
 
-const mockUserDataAdmin = {
-  ...mockUserData,
-  roles: ['ADMIN']
-};
+function mount(path = '/profile') {
+  return render(<MemoryRouter initialEntries={[path]}><Routes>
+    <Route path="/profile" element={<ProfilePage />} />
+    <Route path="/profile/:username" element={<ProfilePage />} />
+    <Route path="*" element={<OriginState />} />
+  </Routes></MemoryRouter>);
+}
 
-const mockTeamsResponse = {
-  totalElements: 5,
-  content: Array(5).fill({ id: 1, name: 'Team', enabled: true })
-};
+async function loaded() {
+  return screen.findByRole('textbox', { name: 'ФИО *' });
+}
+
+test('preserves the profile source when opening all personal teams', async () => {
+  mount('/profile?tab=teams#list');
+  await loaded();
+  fireEvent.click(screen.getByRole('link', { name: /Все мои команды/ }));
+  expect(JSON.parse(screen.getByTestId('origin-state').textContent)).toEqual({ from: '/profile?tab=teams#list', returnState: null });
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
-
-  fetchUserInfo.mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: jest.fn().mockResolvedValue(mockUserData)
-  });
-
-  fetchTeams.mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: jest.fn().mockResolvedValue(mockTeamsResponse)
-  });
-
-  fetchUserPhoto.mockResolvedValue({
-    ok: true,
-    blob: jest.fn().mockResolvedValue(new Blob(['image data'], { type: 'image/jpeg' }))
-  });
-
-  updateUserInfo.mockResolvedValue({
-    ok: true,
-    status: 200
-  });
-
-  updateUserPhoto.mockResolvedValue({
-    ok: true,
-    status: 200
-  });
-})
-
-
-const mockTeamsErrorStatus = (status) => {
-  fetchTeams.mockImplementation(async () => {
-    return {
-      ok: false,
-      status: status,
-      json: jest.fn().mockResolvedValue({}),
-    };
-  });
-};
-
-
-const mockUserInfoUser = (userData) => {
-  fetchUserInfo.mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: jest.fn().mockResolvedValue(userData),
-  });
-}
-
-const mockUserInfoErrorStatus = (status) => {
-  fetchUserInfo.mockImplementation(async () => {
-    return {
-      ok: false,
-      status: status,
-      json: jest.fn().mockResolvedValue({}),
-    };
-  });
-};
-
-const mockOtherUserInfoNetworkError = () => {
-  fetchUserInfo
-    .mockResolvedValueOnce(Promise.reject(new Error("Network error")));
-}
-
-const mockOtherUserInfoSuccess = () => {
-  fetchUserInfo.mockImplementation(async (args) => {
-    const { username } = args;
-
-    if (username) {
-      return {
-        ok: true,
-        status: 200,
-        json: jest.fn().mockResolvedValue(mockUserData),
-      };
-    }
-
-    return {
-      ok: true,
-      status: 200,
-      json: jest.fn().mockResolvedValue(mockUserDataAdmin),
-    };
-  });
-};
-
-const mockOtherUserInfoErrorStatus = (status) => {
-  fetchUserInfo.mockImplementation(async (args) => {
-    const { username } = args;
-
-    if (username) {
-      return {
-        ok: false,
-        status: status,
-        json: jest.fn().mockResolvedValue({ error: 'Error' }),
-      };
-    }
-
-    return {
-      ok: true,
-      status: 200,
-      json: jest.fn().mockResolvedValue(mockUserDataAdmin),
-    };
-  });
-};
-
-describe('ProfilePage', () => {
-  test('should handle team cards fetch error and show zero count', async () => {
-    mockTeamsErrorStatus(500);
-
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    await waitFor(() => {
-      const teamButton = screen.getByRole('button', { 
-        name: 'Карточки команд 0 (0)'
-      });
-      expect(teamButton).toBeInTheDocument();
-    });
-
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      'Ошибка при загрузке карточек:',
-      expect.any(Error),
-    );
-
-    consoleErrorSpy.mockRestore();
-  });
-
-  // New test: Handle team cards response with no totalElements (lines 163-179)
-  test('should set team count based on content length when totalElements is absent', async () => {
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    await waitFor(() => {
-      const teamButton = screen.getByRole('button', { 
-        name: 'Карточки команд 5 (5)'
-      });
-      expect(teamButton).toBeInTheDocument();
-    });
-  });
-
-  test('should fetch team cards for ADMIN role and show correct count', async () => {
-    mockUserInfoUser(mockUserDataAdmin);
-
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    await waitFor(() => {
-      const teamButton = screen.getByRole('button', {
-        name: 'Карточки команд 5 (5)'
-      });
-      expect(teamButton).toBeInTheDocument();
-    });
-    expect(fetchTeams).toHaveBeenCalled();
-  });
-
-  // Existing test (modified): Handle team cards fetch error with non-ok response (lines 163-179)
-  test('should throw error when team cards request fails with non-ok response', async () => {
-    mockTeamsErrorStatus(400);
-
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    await waitFor(() => {
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        'Ошибка при загрузке карточек:',
-        expect.any(Error),
-      );
-      const teamButton = screen.getByRole('button', { 
-        name: 'Карточки команд 0 (0)'
-      });
-      expect(teamButton).toBeInTheDocument();
-    });
-
-    consoleErrorSpy.mockRestore();
-  });
-  test('validateForm: should show error if fullName is empty', async () => {
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    // Находим input по значению по умолчанию
-    const fullNameInput = screen.getByDisplayValue(mockUserData.fullName);
-    fireEvent.change(fullNameInput, { target: { value: '' } });
-
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
-    fireEvent.click(saveButton);
-
-    expect(await screen.findByText("Поле 'ФИО' обязательно для заполнения")).toBeInTheDocument();
-  });
-  test('validateForm: should show error if email is invalid', async () => {
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    const emailInput = screen.getByDisplayValue(mockUserData.email);
-    fireEvent.change(emailInput, { target: { value: 'invalid-email' } });
-
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
-    fireEvent.click(saveButton);
-
-    expect(await screen.findByText("Некорректный формат email")).toBeInTheDocument();
-  });
-  test('validateForm: should show error if phoneNumber is invalid', async () => {
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    const phoneInput = screen.getByDisplayValue(mockUserData.phoneNumber);
-    fireEvent.change(phoneInput, { target: { value: '+799' } });
-
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
-    fireEvent.click(saveButton);
-
-    expect(await screen.findByText("Некорректный формат телефона")).toBeInTheDocument();
-  });
-  test('validateForm: should show error if username is empty', async () => {
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    const usernameInput = screen.getByDisplayValue(mockUserData.username);
-    fireEvent.change(usernameInput, { target: { value: '' } });
-
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
-    fireEvent.click(saveButton);
-
-    expect(await screen.findByText("Поле 'Телеграм' обязательно для заполнения")).toBeInTheDocument();
-  });
-  test('validateForm: should show error if username contains invalid characters', async () => {
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    const usernameInput = screen.getByDisplayValue(mockUserData.username);
-
-    // Тестируем различные невалидные значения
-    const invalidUsernames = [
-      'test user', // пробел
-      'user!name', // специальный символ
-      'имя', // кириллица
-      'user@name', // @
-      'user-name', // дефис
-    ];
-
-    for (const invalidUsername of invalidUsernames) {
-      fireEvent.change(usernameInput, { target: { value: invalidUsername } });
-      fireEvent.click(screen.getByRole('button', { name: /Сохранить/i }));
-
-      // Проверяем сообщение об ошибке
-      expect(await screen.findByText('Введите корректный юзернейм')).toBeInTheDocument();
-    }
-  });
-
-  test('validateForm: should pass with all valid fields', async () => {
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    fireEvent.change(screen.getByDisplayValue(mockUserData.fullName), { target: { value: 'Valid Name' } });
-    fireEvent.change(screen.getByDisplayValue(mockUserData.email), { target: { value: 'valid@example.com' } });
-    fireEvent.change(screen.getByDisplayValue(mockUserData.phoneNumber), { target: { value: '+79999999999' } });
-    fireEvent.change(screen.getByDisplayValue(mockUserData.username), { target: { value: 'telegram_user' } });
-
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
-    fireEvent.click(saveButton);
-
-    await waitFor(() => {
-      expect(screen.queryByText(/Поле|Некорректный/)).not.toBeInTheDocument();
-    });
-  });
-
-});
-describe('ProfilePage Error Handling', () => {
-  const prepareValidFormForSave = async () => {
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    // Убеждаемся, что все поля валидны
-    const fullNameInput = screen.getByDisplayValue(mockUserData.fullName);
-    const emailInput = screen.getByDisplayValue(mockUserData.email);
-    const phoneInput = screen.getByDisplayValue(mockUserData.phoneNumber);
-    const usernameInput = screen.getByDisplayValue(mockUserData.username);
-
-    // Если нужно изменить данные для теста, делаем это здесь
-    fireEvent.change(fullNameInput, { target: { value: 'Valid Name' } });
-    fireEvent.change(emailInput, { target: { value: 'valid@example.com' } });
-    fireEvent.change(phoneInput, { target: { value: '+79999999999' } });
-    fireEvent.change(usernameInput, { target: { value: 'validuser' } });
-
-    return screen.getByRole('button', { name: /Сохранить/i });
-  };
-
-
-
-  // Тесты для общего catch блока с ошибкой JSON парсинга
-  test('should handle fetch error with JSON parsing error in catch block', async () => {
-    updateUserInfo.mockRejectedValueOnce(new Error('Failed to parse JSON'));
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const saveButton = await prepareValidFormForSave();
-    fireEvent.click(saveButton);
-
-    // Проверяем, что ошибка логируется
-    await waitFor(() => {
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        'Ошибка сохранения данных:',
-        expect.any(Error)
-      );
-    });
-
-    // Проверяем, что общее сообщение об ошибке НЕ устанавливается из-за JSON ошибки
-    await waitFor(() => {
-      expect(screen.queryByText('Произошла ошибка при сохранении данных')).not.toBeInTheDocument();
-    });
-
-    consoleErrorSpy.mockRestore();
-  });
-
-  // Тесты для общего catch блока с НЕ-JSON ошибкой
-  test('should handle fetch error with non-JSON error in catch block', async () => {
-    updateUserInfo.mockResolvedValueOnce({
-      ok: false,
-      status: 400
-    });
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const saveButton = await prepareValidFormForSave();
-    fireEvent.click(saveButton);
-
-    // Проверяем, что устанавливается общее сообщение об ошибке
-    await waitFor(() => {
-      expect(screen.getByText('Произошла ошибка при сохранении данных')).toBeInTheDocument();
-    });
-
-    consoleErrorSpy.mockRestore();
-  });
-
-  // Тесты для успешного сохранения с обновлением данных
-  test('should update user data after successful save', async () => {
-    const updatedUserData = {
-      ...mockUserData,
-      fullName: 'Updated Name',
-      email: 'updated@example.com',
-    };
-
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    // Меняем данные
-    const fullNameInput = screen.getByDisplayValue(mockUserData.fullName);
-    fireEvent.change(fullNameInput, { target: { value: 'Updated Name' } });
-
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
-    fireEvent.click(saveButton);
-
-    fetchUserInfo.mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: jest.fn().mockResolvedValue(updatedUserData)
-    });
-
-    // Проверяем, что данные обновились
-    await waitFor(() => {
-      expect(screen.getByDisplayValue('Updated Name')).toBeInTheDocument();
-    });
-
-    // Проверяем, что вышли из режима редактирования
-    expect(screen.getByRole('button', { name: /Редактировать/i })).toBeInTheDocument();
-  });
-
-  test('should use sent data when fresh data fetch fails after save', async () => {
-    fetchUserInfo.mockResolvedValueOnce({
-      ok: true,
-      json: async () => mockUserData
-    });
-
-    updateUserInfo.mockResolvedValue({ ok: true, status: 200 });
-    fetchUserInfo.mockResolvedValue({ ok: false });
-
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    const usernameInput = screen.getByDisplayValue('testuser');
-    fireEvent.change(usernameInput, { target: { value: 'newusername' } });
-
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
-    fireEvent.click(saveButton);
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Редактировать/i })).toBeInTheDocument();
-    });
-
-    expect(screen.getByDisplayValue('newusername')).toBeInTheDocument();
-  });
-
-  // Дополнительный тест: проверяем, что ошибки валидации блокируют отправку запроса
-  test('should not send request when form validation fails', async () => {
-    render(
-      <BrowserRouter>
-        <ProfilePage />
-      </BrowserRouter>
-    );
-
-    const editButton = await screen.findByRole('button', { name: /Редактировать/i });
-    fireEvent.click(editButton);
-
-    // Устанавливаем невалидный email
-    const emailInput = screen.getByDisplayValue('test@example.com');
-    fireEvent.change(emailInput, { target: { value: 'invalid-email' } });
-
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
-    fireEvent.click(saveButton);
-
-    // Проверяем, что отображается ошибка валидации
-    await waitFor(() => {
-      expect(screen.getByText('Некорректный формат email')).toBeInTheDocument();
-    });
-
-    // Проверяем, что запрос на обновление НЕ был отправлен
-    expect(updateUserInfo).not.toHaveBeenCalled();
-  });
-});
-// Замените проблемные тесты на эти исправленные версии:
-
-describe('ProfilePage useEffect Dependencies and Initialization', () => {
-  describe('Component Initialization (lines 43-63)', () => {
-    test('should initialize all state variables with correct default values', async () => {
-      render(
-        <BrowserRouter>
-          <ProfilePage />
-        </BrowserRouter>
-      );
-
-      await waitFor(() => {
-        expect(screen.getByText('Личный кабинет')).toBeInTheDocument();
-      });
-
-      expect(screen.getByRole('button', { name: /Главная страница/i })).toBeInTheDocument();
-    });
-
-    test('should set default avatar URL correctly', async () => {
-      render(
-        <BrowserRouter>
-          <ProfilePage />
-        </BrowserRouter>
-      );
-
-      await waitFor(() => {
-        const avatar = screen.getByTestId('user-photo');
-        expect(avatar).toHaveAttribute("src", 'no-user-photo.png');
-
-      });
-    });
-
-    test('should initialize isEditing and isOwnProfile correctly', async () => {
-      render(
-        <BrowserRouter>
-          <ProfilePage />
-        </BrowserRouter>
-      );
-
-      await waitFor(() => {
-        const editButton = screen.getByRole('button', { name: /Редактировать/i });
-        expect(editButton).toBeInTheDocument();
-      });
-    });
-
-    test('should initialize teamCount correctly', async () => {
-      render(
-        <BrowserRouter>
-          <ProfilePage />
-        </BrowserRouter>
-      );
-
-      await waitFor(() => {
-        const countElement = screen.getByText(/\(\d+\)/);
-        expect(countElement).toBeInTheDocument();
-      });
-    });
-  });
-
-  describe('Edge Cases and Error Scenarios', () => {
-    test('should handle empty user data gracefully', async () => {
-      fetchUserInfo.mockImplementation(async () => {
-        return {
-          ok: true,
-          status: 200,
-          json: jest.fn().mockResolvedValue({}),
-        };
-      });
-
-      render(
-        <BrowserRouter>
-          <ProfilePage />
-        </BrowserRouter>
-      );
-
-      await waitFor(() => {
-        expect(screen.getByText('Личный кабинет')).toBeInTheDocument();
-      });
-    });
-
-    test('should handle 401 unauthorized error', async () => {
-      mockUserInfoErrorStatus(401);
-
-      render(
-        <BrowserRouter>
-          <ProfilePage />
-        </BrowserRouter>
-      );
-
-      await waitFor(() => {
-        expect(screen.getByText(/Ошибка авторизации/i)).toBeInTheDocument();
-      });
-    });
-  });
+  fetchUserInfo.mockResolvedValue(response(user));
+  fetchUserPhoto.mockImplementation(async () => blobResponse());
+  fetchTeams.mockResolvedValue(response({ content: [], page: { totalPages: 1 } }));
+  updateUserInfo.mockResolvedValue(response());
+  updateUserPhoto.mockResolvedValue(response());
+  URL.createObjectURL = jest.fn().mockReturnValue('blob:profile');
+  URL.revokeObjectURL = jest.fn();
 });
 
-describe("loadTargetUserData", () => {
-  test("should show error when response status is 403", async () => {
-    mockOtherUserInfoErrorStatus(403);
+test('renders the editable personal data card and saves only changed data', async () => {
+  mount();
+  const name = await loaded();
+  const save = screen.getByRole('button', { name: 'Сохранить' });
+  expect(save).toBeDisabled();
+  expect(screen.getByRole('textbox', { name: 'Имя пользователя' })).toHaveAttribute('readonly');
+  fireEvent.change(name, { target: { value: ' Анна Петрова ' } });
+  expect(save).toBeEnabled();
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, fullName: 'Анна Петрова' }));
+  fireEvent.click(save);
+  expect(await screen.findByRole('status')).toHaveTextContent('Изменения сохранены');
+  expect(updateUserInfo).toHaveBeenCalledWith({ newUserData: {
+    fullName: 'Анна Петрова', email: user.email, phoneNumber: user.phoneNumber, avatarUrl: user.avatarUrl,
+  } });
+  expect(updateUserInfo.mock.calls[0][0].newUserData).not.toHaveProperty('roles');
+  expect(updateUserInfo.mock.calls[0][0].newUserData).not.toHaveProperty('username');
+  expect(fetchUserInfo).toHaveBeenCalledTimes(2);
+  expect(save).toBeDisabled();
+});
 
-    render(
-      <MemoryRouter initialEntries={["/profile/other"]}>
-        <Routes>
-          <Route path="/profile/:username" element={<ProfilePage />} />
-        </Routes>
-      </MemoryRouter>
-    );
+test('normalizes unchanged whitespace without making a write and restores a cancelled draft', async () => {
+  mount();
+  const name = await loaded();
+  fireEvent.change(name, { target: { value: ' Анна Смирнова ' } });
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+  fireEvent.change(name, { target: { value: 'Другое имя' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить изменения' }));
+  expect(name).toHaveValue(user.fullName);
+  expect(updateUserInfo).not.toHaveBeenCalled();
+});
 
-    expect(
-      await screen.findByText("Нет доступа к просмотру этого профиля")
-    ).toBeInTheDocument();
-  });
+test('validates required fields, focuses the first error and keeps the draft', async () => {
+  mount();
+  const name = await loaded();
+  fireEvent.change(name, { target: { value: '' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Почта *' }), { target: { value: 'invalid' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Проверьте выделенные поля');
+  expect(name).toHaveFocus();
+  expect(name).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByText('Введите корректную почту')).toBeInTheDocument();
+  expect(updateUserInfo).not.toHaveBeenCalled();
+});
 
-  test("should show error when response status is 404", async () => {
-    mockOtherUserInfoErrorStatus(404);
+test('preserves a server validation error and draft instead of replacing it with generic success', async () => {
+  updateUserInfo.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ message: 'Эта почта уже используется' }) });
+  mount();
+  const name = await loaded();
+  fireEvent.change(name, { target: { value: 'Новое имя' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Эта почта уже используется');
+  expect(name).toHaveValue('Новое имя');
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled();
+});
 
-    render(
-      <MemoryRouter initialEntries={["/profile/other"]}>
-        <Routes>
-          <Route path="/profile/:username" element={<ProfilePage />} />
-        </Routes>
-      </MemoryRouter>
-    );
+test('does not claim verified saving if the read-back fails', async () => {
+  mount();
+  const name = await loaded();
+  fetchUserInfo.mockResolvedValueOnce({ ok: false, status: 500 });
+  fireEvent.change(name, { target: { value: 'Новое имя' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('проверить сохранение не удалось');
+  expect(screen.queryByText('Изменения сохранены')).not.toBeInTheDocument();
+  expect(name).toHaveValue('Новое имя');
+});
 
-    expect(await screen.findByText("Пользователь не найден")).toBeInTheDocument();
-  });
+test('prevents duplicate profile updates while saving', async () => {
+  let finish;
+  updateUserInfo.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  mount();
+  const name = await loaded();
+  fireEvent.change(name, { target: { value: 'Новое имя' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  const saving = screen.getByRole('button', { name: 'Сохраняем…' });
+  expect(saving).toBeDisabled();
+  fireEvent.click(saving);
+  expect(updateUserInfo).toHaveBeenCalledTimes(1);
+  finish(response());
+  expect(await screen.findByRole('button', { name: 'Сохранить' })).toBeInTheDocument();
+});
 
-  test("should show generic error when response status is not ok", async () => {
-    mockOtherUserInfoErrorStatus(500);
+test('loads and retries a failed profile request', async () => {
+  fetchUserInfo.mockRejectedValueOnce(new Error('Нет соединения'));
+  mount();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Нет соединения');
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+  expect(await loaded()).toHaveValue(user.fullName);
+});
 
-    render(
-      <MemoryRouter initialEntries={["/profile/other"]}>
-        <Routes>
-          <Route path="/profile/:username" element={<ProfilePage />} />
-        </Routes>
-      </MemoryRouter>
+test('leaves another user read-only and never uses the current-account update endpoint for them', async () => {
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, roles: ['ADMIN'] })).mockResolvedValueOnce(response(other));
+  mount('/profile/ivan');
+  const name = await loaded();
+  expect(name).toHaveValue(other.fullName);
+  expect(name).toHaveAttribute('readonly');
+  expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Загрузить фото')).not.toBeInTheDocument();
+  expect(fetchUserPhoto).not.toHaveBeenCalled();
+  expect(updateUserInfo).not.toHaveBeenCalled();
+  expect(screen.getByRole('link', { name: /Все команды пользователя/ })).toHaveAttribute('href', '/all-team-cards?username=ivan');
+});
 
-    );
+test.each([[403, 'Нет доступа к просмотру этого профиля'], [404, 'Пользователь не найден']])('shows the target profile HTTP %s error', async (status, message) => {
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, roles: ['ADMIN'] })).mockResolvedValueOnce({ ok: false, status });
+  mount('/profile/ivan');
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(updateUserInfo).not.toHaveBeenCalled();
+});
 
-    expect(await screen.findByText("Ошибка загрузки данных пользователя")).toBeInTheDocument();
-  });
+test('loads every team page, hides expelled teams and does not report a failed count as zero', async () => {
+  fetchTeams.mockResolvedValueOnce(response({ content: [{ id: 'a', name: 'Альфа', enabled: true }], page: { totalPages: 2 } }))
+    .mockResolvedValueOnce(response({ content: [{ id: 'b', name: 'Бета', enabled: true }, { id: 'c', name: 'Отчислена', passive: true }], page: { totalPages: 2 } }));
+  mount();
+  await loaded();
+  expect(await screen.findByRole('link', { name: 'Бета' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Отчислена' })).not.toBeInTheDocument();
+  expect(fetchTeams).toHaveBeenCalledTimes(2);
+  expect(fetchTeams.mock.calls[1][0].page).toBe(1);
+  expect(screen.getByRole('heading', { name: 'Мои команды 2' })).toBeInTheDocument();
+});
 
-  test("should load and set user data on success", async () => {
-    render(
-      <MemoryRouter initialEntries={["/profile/other"]}>
-        <Routes>
-          <Route path="/profile/:username" element={<ProfilePage />} />
-        </Routes>
-      </MemoryRouter>
-    );
+test('retries a team loading failure separately from the profile form', async () => {
+  fetchTeams.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(response({ content: [{ id: 'a', name: 'Альфа' }] }));
+  mount();
+  const name = await loaded();
+  fireEvent.change(name, { target: { value: 'Несохранённое имя' } });
+  const teams = screen.getByRole('complementary');
+  expect(await within(teams).findByRole('alert')).toHaveTextContent('Не удалось загрузить команды');
+  fireEvent.click(within(teams).getByRole('button', { name: 'Повторить' }));
+  expect(await within(teams).findByRole('link', { name: 'Альфа' })).toBeInTheDocument();
+  expect(name).toHaveValue('Несохранённое имя');
+  expect(fetchUserInfo).toHaveBeenCalledTimes(1);
+});
 
-    expect(await screen.findByDisplayValue(mockUserData.fullName)).toBeInTheDocument();
-    expect(await screen.findByDisplayValue(mockUserData.email)).toBeInTheDocument();
-  });
+test('restores total and enabled-card counters across every team page', async () => {
+  fetchTeams.mockResolvedValueOnce(response({ content: [{ id: 'a', name: 'Активная', enabled: true }], page: { totalPages: 2 } }))
+    .mockResolvedValueOnce(response({ content: [{ id: 'b', name: 'Неактивная', enabled: false }, { id: 'c', name: 'Отчисленная', passive: true, enabled: true }], page: { totalPages: 2 } }));
+  mount();
+  await loaded();
+  await screen.findByRole('link', { name: 'Активная' });
+  expect(screen.getByText('Всего команд').closest('div')).toHaveTextContent('Всего команд3');
+  expect(screen.getByText('Активных команд').closest('div')).toHaveTextContent('Активных команд2');
+});
 
-  test("should handle fetch rejection and show error message", async () => {
-    mockOtherUserInfoNetworkError();
+test('does not replace unavailable team counts with fabricated zeroes', async () => {
+  fetchTeams.mockRejectedValue(new Error('offline'));
+  mount();
+  await loaded();
+  await within(screen.getByRole('complementary')).findByRole('alert');
+  expect(screen.queryByText('Всего команд')).not.toBeInTheDocument();
+});
 
-    render(
-      <MemoryRouter initialEntries={["/profile/other"]}>
-        <Routes>
-          <Route path="/profile/:username" element={<ProfilePage />} />
-        </Routes>
-      </MemoryRouter>
-    );
 
-    expect(await screen.findByText("Network error")).toBeInTheDocument();
-  });
 
+test('does not render unsupported organization or Yandex controls', async () => {
+  mount();
+  await loaded();
+  expect(screen.queryByText('Мои организации')).not.toBeInTheDocument();
+  expect(screen.queryByText('Яндекс ID')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Сменить пароль' })).toBeInTheDocument();
+});
+
+test('asks before leaving a modified profile and preserves draft on cancel', async () => {
+  mount();
+  const name = await loaded();
+  fireEvent.change(name, { target: { value: 'Несохранённый профиль' } });
+  fireEvent.click(screen.getByRole('link', { name: /Все мои команды/ }));
+  expect(screen.getByRole('dialog', { name: 'Сохранить изменения?' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Остаться в профиле' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(name).toHaveValue('Несохранённый профиль');
+});
+
+
+test('does not display or request profile photos', async () => {
+  mount();
+  await loaded();
+  expect(screen.queryByRole('img', { name: 'Фото профиля' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Загрузить фото')).not.toBeInTheDocument();
+  expect(fetchUserPhoto).not.toHaveBeenCalled();
+  expect(updateUserPhoto).not.toHaveBeenCalled();
 });

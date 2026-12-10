@@ -1,588 +1,497 @@
-import React, {useEffect, useState,  useMemo} from "react";
-import {useNavigate} from "react-router-dom";
-import "./team-card-create.css";
-import penIcon from "./pen.png";
-import { getCsrfConfigForFetch } from "../../utils/csrf-utils";
-import { getBackendUri } from "../../utils/runtime-env";
-const backendHost = getBackendUri() + '/backend';
-const backendHost1 = getBackendUri() + '/sso';
-const TeamCard = () => {
-    const navigate = useNavigate();
-
-    const [error, setError] = useState("");
-    const [streams, setStreams] = useState([]);
-    const [markets, setMarkets] = useState([]);
-    const [trackers, setTrackers] = useState([]);
-    const [currentUser, setCurrentUser] = useState(null);
-    const [showStreams, setShowStreams] = useState(false);
-    const [showNTI, setShowNTI] = useState(false);
-    const [showTRL, setShowTRL] = useState(false);
-    const [setShowTrackers] = useState(false);
-    const [selectedMarkets, setSelectedMarkets] = useState([]);
-    const [trackerSearchTerm, setTrackerSearchTerm] = useState("");
-const [isTrackerDropdownOpen, setIsTrackerDropdownOpen] = useState(false);
-    const [selectedTRL, setSelectedTRL] = useState(null);
-    const [selectedTracker, setSelectedTracker] = useState(null);
-    
-    const [formData, setFormData] = useState({
-        name: "",
-        meetingRoomLink: "",
-        description: "",
-        tracker: "",
-        streamId: null
-    });
-    const [isLoading, setIsLoading] = useState(false);
-    useEffect(() => {
-        if (formData.streamId) {
-            setError(previous => previous === "Привяжите к потоку" ? "" : previous);
-        }
-    }, [formData.streamId]);
-    const filteredTrackers = useMemo(() => {
-    let filtered = trackers;
-    
-    // Фильтруем только enabled === true (подтвержденные)
-    filtered = filtered.filter(tracker => tracker.enabled === true);
-    
-    // Применяем поиск
-    if (trackerSearchTerm.trim()) {
-        filtered = filtered.filter(tracker => 
-            tracker.fullName?.toLowerCase().includes(trackerSearchTerm.toLowerCase()) ||
-            tracker.username?.toLowerCase().includes(trackerSearchTerm.toLowerCase())
-        );
-    }
-    
-    return filtered;
-}, [trackers, trackerSearchTerm]);
-    // Close dropdowns when clicking outside
-    useEffect(() => {
-        const handleClickOutside = (event) => {
-            if (!event.target.closest('.create-dropdown-block') && !event.target.closest('.tracker-select-container')) {
-                setShowNTI(false);
-                setShowTRL(false);
-                setShowStreams(false);
-                // Проверяем, определена ли setShowTrackers перед вызовом
-                if (typeof setShowTrackers === 'function') {
-                    setShowTrackers(false);
-                }
-        
-            }
-        };
-
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [setShowTrackers]);
-
-    // Получаем информацию о текущем пользователе
-    useEffect(() => {
-        fetch(`${backendHost1}/api/v1/account/info`, {
-            credentials: "include",
-        })
-            .then((response) => response.json())
-            .then((userData) => {
-                console.log("userData", userData);
-                setCurrentUser(userData);
-                const isAdmin = userData.roles?.includes("ADMIN") || userData.roles?.includes("SUPER_ADMIN");
-
-                
-                // Если пользователь не админ, устанавливаем его имя в поле трекера
-                if (!isAdmin) {
-                    setFormData(prev => ({...prev, tracker: userData.fullName
-                        
-                    }));
-                }
-            })
-            .catch((error) => {
-                console.error("Ошибка при получении данных пользователя:", error);
-                setError("Ошибка при получении данных пользователя");
-            });
-    }, []);
-
-    const trlLevels = [
-        {id: 1, label: "0-2"},
-        {id: 2, label: "3-5"},
-        {id: 3, label: "6-8"},
-        {id: 4, label: "9-10"},
-    ];
-
-    // Загрузка потоков
-    useEffect(() => {
-    fetch(`${backendHost}/api/v1/streams?page=0&size=150`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json", 
-            ...getCsrfConfigForFetch()
-        },
-        body: JSON.stringify({filters: []}),
-        credentials: "include"
-    })
-        .then((res) => res.ok ? res.json() : Promise.reject(new Error("Ошибка при загрузке потоков")))
-        .then((data) => {
-            if (data?.content) {
-                const filteredStreams = data.content.filter(stream => 
-                    stream.active === true 
-                );
-                // Добавляем ntiMarkets для каждого потока
-                const streamsWithMarkets = filteredStreams.map(s => ({
-                    ...s,
-                    ntiMarkets: s.ntiMarkets || []
-                }));
-                setStreams(streamsWithMarkets);
-            }
-        })
-        .catch((err) => {
-            console.error("Ошибка при загрузке потоков:", err);
-            setError("Ошибка при загрузке потоков");
-        });
-}, []);
-
-    // Загрузка рынков НТИ
-    useEffect(() => {
-        fetch(`${backendHost}/api/v1/streams/nti-markets`, {
-            method: "GET",
-            credentials: "include",
-        })
-            .then((res) => res.ok ? res.json() : null)
-            .then((data) => {
-                if (data) setMarkets(data);
-            })
-            .catch(() => setError("Ошибка при загрузке рынков НТИ"));
-    }, []);
-
-    // Загрузка списка трекеров для админа
-    // Загрузка списка трекеров для админа (новый вариант)
-useEffect(() => {
-  if (currentUser?.roles?.includes("ADMIN") || currentUser?.roles?.includes("SUPER_ADMIN"))
- {
-    console.log("Запрашиваем трекеров...");
-    fetch(`${backendHost1}/api/v1/users/trackers?page=0&size=100000&sort=fullName,asc`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getCsrfConfigForFetch()
-      },
-      credentials: "include",
-      body: JSON.stringify({ filters: [{ fieldName: "accountNonLocked", type: "EQ", value: true }] })
-    })
-      .then((res) => res.ok ? res.json() : Promise.reject(res))
-      .then((data) => {
-        console.log("Получены трекеры:", data);
-        if (data?.content) {
-          setTrackers(data.content);
-        } else {
-          setTrackers([]);
-        }
-      })
-      .catch((err) => {
-        console.error("Ошибка при загрузке трекеров", err);
-        setError("Ошибка при загрузке трекеров");
-      });
-  }
-}, [currentUser]);
-
-
-
-    const handleChange = (e) => {
-        const {name, value} = e.target;
-        setFormData(prev => ({...prev, [name]: value}));
-    };
-
-    // ========== НОВАЯ ФУНКЦИЯ ПРОВЕРКИ ЛИМИТА ==========
-    const checkNtiMarketsLimit = (currentLength, isAdding) => {
-        if (isAdding && currentLength >= 3) {
-            setError("Нельзя выбрать более 3-х рынков НТИ");
-            return false;
-        }
-        return true;
-    };
-
-    // ========== НОВАЯ ФУНКЦИЯ ПРОВЕРКИ СООТВЕТСТВИЯ ПОТОКУ ==========
-    const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
-        if (!streamId || !marketIds.length) return true;
-        const stream = streams.find(s => s.id === streamId);
-        if (!stream) return true;
-        const streamMarketIds = stream.ntiMarkets?.map(m => m.id) || [];
-        const hasMatch = marketIds.some(id => streamMarketIds.includes(id));
-        if (!hasMatch) {
-            setError("Хотя бы один рынок НТИ команды должен соответствовать рынкам НТИ акселерационного потока.");
-        } else if (error === "Хотя бы один рынок НТИ команды должен соответствовать рынкам НТИ акселерационного потока.") {
-            setError("");
-        }
-        return hasMatch;
-    };
-
-    const handleMarketSelect = (market) => {
-        const already = selectedMarkets.some(m => m.id === market.id);
-        if (!already) {
-            if (!checkNtiMarketsLimit(selectedMarkets.length, true)) return;
-        }
-        setSelectedMarkets(prev => {
-            const newMarkets = already
-                ? prev.filter(m => m.id !== market.id)
-                : [...prev, market];
-            // Проверяем соответствие после изменения
-            checkNtiMarketsMatchWithStream(formData.streamId, newMarkets.map(m => m.id));
-            return newMarkets;
-        });
-    };
-
-    const handleTRLSelect = (trl) => {
-        setSelectedTRL(trl);
-        setShowTRL(false);
-    };
-
-    const handleStreamSelect = (streamId) => {
-        setFormData(prev => ({...prev, streamId}));
-        setShowStreams(false);
-        // Проверяем соответствие после выбора потока
-        checkNtiMarketsMatchWithStream(streamId, selectedMarkets.map(m => m.id));
-    };
-
-    const validateForm = () => {
-        const errors = [];
-        if (!formData.name?.trim()) errors.push("Название команды обязательно");
-        if (!formData.meetingRoomLink?.trim()) errors.push("Ссылка на комнату для встречи обязательна");
-        if (selectedMarkets.length === 0) errors.push("Выберите хотя бы один рынок НТИ");
-        if (!selectedTRL) errors.push("Выберите уровень TRL");
-        if (!formData.streamId) errors.push("Привяжите к потоку");
-        const isAdmin = currentUser?.roles?.includes("ADMIN") || currentUser?.roles?.includes("SUPER_ADMIN");
-        if (isAdmin && !selectedTracker) {
-            errors.push("Выберите трекера");
-        }
-        // Новая проверка соответствия рынков потоку
-        if (formData.streamId && selectedMarkets.length > 0) {
-            const stream = streams.find(s => s.id === formData.streamId);
-            const streamMarketIds = stream?.ntiMarkets?.map(m => m.id) || [];
-            const hasMatch = selectedMarkets.some(m => streamMarketIds.includes(m.id));
-            if (!hasMatch) {
-                errors.push("Хотя бы один рынок НТИ команды должен соответствовать рынкам НТИ акселерационного потока.");
-            }
-        }
-        return errors;
-    };
-
-    const handleCreate = async () => {
-        const errors = validateForm();
-        if (errors.length > 0) {
-            setError(errors.join("\n"));
-            return;
-        }
-
-        setIsLoading(true);
-        try {
-            const payload = {
-                name: formData.name,
-                meetingRoomLink: formData.meetingRoomLink,
-                description: formData.description || "Описание карточки команды",
-                ntiMarketIds: selectedMarkets.map(m => m.id),
-                readinessLevel: selectedTRL.label,
-                trackerFullName: formData.tracker || null
-            };
-
-            let url = `${backendHost}`;
-
-            // Добавляем username в URL если выбран трекер
-            if (currentUser && (currentUser.roles?.includes("ADMIN") || currentUser.roles?.includes("SUPER_ADMIN"))) {
-                url += `/api/v1/admin/team-card?streamId=${formData.streamId}&username=${formData.trackerUsername}`;
-            } else {
-                url += `/api/v1/team-card?streamId=${formData.streamId}`;
-            }
-
-            const response = await fetch(url, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    ...getCsrfConfigForFetch()
-                },
-                credentials: "include",
-                body: JSON.stringify(payload),
-            });
-
-            if (!response.ok) {
-                throw new Error(response.status === 401 ? "Ошибка авторизации" : "Ошибка создания команды");
-            }
-
-            const data = await response.json();
-            console.log("Created team card data:", data); 
-            // После успешного создания переходим на страницу карточки
-            navigate(`/teamcard/${data.id}`, {
-  state: {
-    streamId: formData.streamId,
-  }
-});
-        } catch (error) {
-            setError(error.message);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    return (
-        <div className="create-card-container">
-            <button className="create-card-close" onClick={() => navigate(-1)}>×</button>
-
-            <div className="create-card-left">
-                <div className="create-card-info">
-    <span className="create-card-label">Трекер:</span>
-    <div className="create-input-wrapper-with-pen">
-        <div className="create-input-wrapper">
-            {(currentUser?.roles?.includes("ADMIN") || currentUser?.roles?.includes("SUPER_ADMIN")) ? (
-                <div className="tracker-select-container">
-                    <div 
-  className="tracker-select-trigger"
-  onClick={() => setIsTrackerDropdownOpen(!isTrackerDropdownOpen)}
-  onKeyDown={(e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      setIsTrackerDropdownOpen(!isTrackerDropdownOpen);
-    }
-  }}
-  role="button"
-  tabIndex={0}
-  aria-expanded={isTrackerDropdownOpen}
-  aria-haspopup="listbox"
->
-                        <div className="tracker-select-value">
-                            {selectedTracker ? selectedTracker.fullName : "Выберите трекера"}
-                        </div>
-                    </div>
-                    
-                    {isTrackerDropdownOpen && (
-                        <div className="tracker-select-dropdown">
-                            <div className="tracker-select-search">
-                                <input
-                                    type="text"
-                                    className="tracker-select-search-input"
-                                    placeholder="Поиск по ФИО..."
-                                    value={trackerSearchTerm}
-                                    onChange={(e) => setTrackerSearchTerm(e.target.value)}
-                                    onClick={(e) => e.stopPropagation()}
-                                    autoFocus
-                                />
-                            </div>
-                            <div className="tracker-select-options">
-                                {filteredTrackers.length === 0 ? (
-                                    <div className="tracker-select-empty">Трекеры не найдены</div>
-                                ) : (
-                                    filteredTrackers.map((tracker) => (
-                                        <div
-                                            key={tracker.id}
-                                            className={`tracker-select-option ${
-                                                selectedTracker?.id === tracker.id ? 'selected' : ''
-                                            }`}
-                                            onClick={() => {
-                                                setSelectedTracker(tracker);
-                                                setFormData(prev => ({
-                                                    ...prev,
-                                                    tracker: tracker.fullName,
-                                                    trackerId: tracker.id,
-                                                    trackerUsername: tracker.username
-                                                }));
-                                                setTrackerSearchTerm("");
-                                                setIsTrackerDropdownOpen(false);
-                                            }}
-                                        >
-                                            <div className="tracker-select-option-name">{tracker.fullName}</div>
-                                            <div className="tracker-select-option-username">@{tracker.username}</div>
-                                        </div>
-                                    ))
-                                )}
-                            </div>
-                        </div>
-                    )}
-                </div>
-            ) : (
-                <input
-                    className="create-input"
-                    name="tracker"
-                    value={formData.tracker}
-                    readOnly
-                />
-            )}
-        </div>
-        {(currentUser?.roles?.includes("ADMIN") || currentUser?.roles?.includes("SUPER_ADMIN")) && (
-            <img src={penIcon} alt="edit" className="create-edit-icon"/>
-        )}
-    </div>
-</div>
-
-                <div className="create-card-info">
-                    <span className="create-card-label">Название команды:</span>
-                    <div className="create-input-wrapper-with-pen">
-                        <div className="create-input-wrapper">
-                            <input
-                                className="create-input"
-                                name="name"
-                                value={formData.name}
-                                onChange={handleChange}
-                                placeholder="Введите название команды"
-                            />
-                        </div>
-                        <img src={penIcon} alt="edit" className="create-edit-icon"/>
-                    </div>
-                </div>
-
-                <div className="create-card-info">
-                    <span className="create-card-label">Ссылка на комнату для встречи:</span>
-                    <div className="create-input-wrapper-with-pen">
-                        <div className="create-input-wrapper">
-                            <input
-                                className="create-input"
-                                name="meetingRoomLink"
-                                value={formData.meetingRoomLink}
-                                onChange={handleChange}
-                                placeholder="https://webinar.tusur.ru/b/abc-qwe-zxc-vbn"
-                            />
-                        </div>
-                        <img src={penIcon} alt="edit" className="create-edit-icon"/>
-                    </div>
-                </div>
-
-                <div className={`create-dropdown-block${showStreams ? " open" : ""}`}>
-  <div className="create-dropdown-toggle" onClick={() => setShowStreams(!showStreams)}>
-    {
-      streams.find(s => s.id === formData.streamId)?.name || "Поток"
-    }
-  </div>
-  {showStreams && (
-    <div className="create-checkbox-list">
-      {streams.map((stream) => (
-        <div key={stream.id} className="create-checkbox-item create-radio-style">
-          <input
-            type="radio"
-            name="stream"
-            checked={formData.streamId === stream.id}
-            onChange={() => handleStreamSelect(stream.id)}
-          />
-          <label className="data-create-team">{stream.name}</label>
-        </div>
-      ))}
-    </div>
-  )}
-</div>
-
-
-
-                <div className={`create-dropdown-block${showNTI ? " open" : ""}`}>
-  <div className="create-dropdown-toggle" onClick={() => setShowNTI(!showNTI)}>
-  {selectedMarkets.length > 0
-    ? selectedMarkets.slice(0, 2).map(m => m.displayName).join(", ") +
-        (selectedMarkets.length > 2 ? ` +${selectedMarkets.length - 2}` : "")
-    : "Рынки НТИ"}
-</div>
-
-
-  {showNTI && (
-    <div className="create-checkbox-list">
-      {markets.map((market) => (
-        <div key={market.id} className="create-checkbox-item create-radio-style">
-          <input
-  type="checkbox"
-  name="ntiMarket"
-  checked={selectedMarkets.some(m => m.id === market.id)}
-  onChange={() => handleMarketSelect(market)}
-/>
-
-          <label className="data-create-team">{market.displayName}</label>
-        </div>
-      ))}
-    </div>
-  )}
-</div>
-
-
-                <div className={`create-dropdown-block${showTRL ? " open" : ""}`}>
-                    <div className="create-dropdown-toggle" onClick={() => setShowTRL(!showTRL)}>
-                        {selectedTRL ? selectedTRL.label : "TRL"}
-                    </div>
-                    {showTRL && (
-  <div className="create-checkbox-list">
-    {trlLevels.map((trl) => (
-      <div key={trl.id} className="create-checkbox-item create-radio-style">
-        <input
-          type="radio"
-          name="trl"
-          checked={selectedTRL?.label === trl.label}
-          onChange={() => handleTRLSelect(trl)}
-        />
-        <label className="data-create-team">{trl.label}</label>
-      </div>
-    ))}
-  </div>
-)}
-
-                </div>
-
-                
-
-                <div className="create-team-description">
-                    <span className="create-team-description-label">Описание:
-                        <img src={penIcon} alt="edit" className="create-edit-icon"/>    
-                    </span>
-                    
-                    <div className="create-team-description-wrapper">
-                        <textarea
-  className="create-description-input"
-  name="description"
-  placeholder="Введите описание карточки команды"
-  onChange={handleChange} // добавить!
-  value={formData.description}
-/>
-
-                    </div>
-                </div>
-            </div>
-
-            <div className="create-right-panel">
-                <div className="create-meetings-block">
-                    {/* <div className="create-meetings-exist">
-                        <div className="create-meeting">
-                            <span class="meeting-date">25.04</span>
-                            <span class="meeting-title">Встреча 1</span> 
-                        </div>
-                        <div className="create-meeting">   
-                        </div>
-                    </div> */}
-                    <button
-    className="create-meeting-add"
-    onClick={() => {
-        setError("Сначала создайте карточку команды");
-    }}
->
-    Запланировать
-</button>
-
-                    <div className="fake-scrollbar"></div>
-                </div>
-            </div>
-
-            
-
-            {error && (
-                <button
-                    className="error-message"
-                    style={{whiteSpace: 'pre-line', border: "none", cursor: "pointer"}}
-                    onClick={() => setError("")}
-                >
-                    {error}
-                </button>
-            )}
-
-            <div className="create-button-container" onPointerDown={() => {
-                if (!formData.streamId) setError("Привяжите к потоку");
-            }}>
-                <button
-                    className="create-button"
-                    onClick={handleCreate}
-                    
-                    disabled={isLoading || !formData.streamId}
-                    style={!formData.streamId ? {pointerEvents: "none"} : undefined}
-                >
-                    
-                    {isLoading ? "Создание..." : "Создать"}
-                </button>
-            </div>
-        </div>
-    );
+import SelectBox from '../select-box/select-box';
+import { ChevronIcon } from '../app-shell/ControlIcons';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { teamReturnTarget } from '../../utils/team-navigation';
+import AppShell from '../app-shell/AppShell';
+import { fetchStreams, fetchTrackers, fetchUserInfo } from '../../services/requests';
+import { backendURLBackend } from '../../services/constants';
+import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
+import { getPrimaryRole } from '../../utils/user-role';
+import './team-card-create.css';
+import { readAllPages as loadPages } from '../../services/read-all-pages';
+const trlLevels = ['0-2', '3-5', '6-8', '9-10'];
+const trackerLabel = tracker => {
+  return `${tracker.fullName || tracker.username} (@${tracker.username})`;
 };
-
-export default TeamCard;
+function roomIsValid(value) {
+  try { return ['http:', 'https:'].includes(new URL(value.trim()).protocol); } catch { return false; }
+}
+function marketValidationError(markets, allowedMarkets) {
+  if (!markets.length) return 'Выберите хотя бы один рынок НТИ';
+  if (markets.length > 3 || markets.some(id => !allowedMarkets.some(market => market.id === id))) return 'Выберите до 3 рынков из списка выбранного потока';
+  return '';
+}
+function validateTeamForm(form, selectedStream, admin, selectedTracker, markets, allowedMarkets) {
+  const invalid = {};
+  if (!selectedStream) invalid.streamId = 'Выберите активный поток';
+  if (!form.name.trim()) invalid.name = 'Введите название команды';
+  if (admin && !selectedTracker) invalid.tracker = 'Выберите трекера из списка';
+  const marketError = marketValidationError(markets, allowedMarkets);
+  if (marketError) invalid.markets = marketError;
+  if (!trlLevels.includes(form.readinessLevel)) invalid.readinessLevel = 'Выберите уровень TRL';
+  if (!roomIsValid(form.meetingRoomLink)) invalid.meetingRoomLink = 'Введите полную ссылку на комнату: https://…';
+  return invalid;
+}
+async function readCreatedTeam(response) {
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.message || (response.status === 401 ? 'Сессия истекла. Войдите ещё раз.' : 'Не удалось создать команду. Попробуйте ещё раз.'));
+  }
+  const result = await response.json();
+  if (!result.id) throw new Error('Сервер не вернул созданную команду. Проверьте список команд перед повторной отправкой.');
+  return result;
+}
+export default function TeamCard({
+  initialStreamId = null
+}) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const prefix = useId();
+  const formRef = useRef(null);
+  const marketRef = useRef(null);
+  const trackerRef = useRef(null);
+  const [trackerOpen, setTrackerOpen] = useState(false);
+  const [activeTracker, setActiveTracker] = useState(0);
+  const submitting = useRef(false);
+  const generation = useRef(0);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [streams, setStreams] = useState([]);
+  const [trackers, setTrackers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [form, setForm] = useState({
+    name: '',
+    meetingRoomLink: '',
+    description: '',
+    streamId: '',
+    tracker: '',
+    readinessLevel: ''
+  });
+  const [markets, setMarkets] = useState([]);
+  const [errors, setErrors] = useState({});
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const role = getPrimaryRole(currentUser?.roles);
+  const admin = ['ADMIN', 'SUPER_ADMIN'].includes(role);
+  const selectedStream = streams.find(stream => {
+    return String(stream.id) === form.streamId;
+  });
+  const allowedMarkets = selectedStream?.ntiMarkets || [];
+  const selectedTracker = trackers.find(tracker => {
+    return trackerLabel(tracker) === form.tracker;
+  });
+  const trackerQuery = selectedTracker ? '' : form.tracker.trim().toLocaleLowerCase().replace(/^@/, '');
+  const matchingTrackers = trackers.filter(tracker => {
+    return trackerLabel(tracker).toLocaleLowerCase().includes(trackerQuery);
+  });
+  const back = teamReturnTarget(location.state, role);
+  useEffect(() => {
+    if (!trackerOpen) return;
+    const dismiss = event => {
+      if (!trackerRef.current?.contains(event.target)) setTrackerOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => {
+      return document.removeEventListener('pointerdown', dismiss);
+    };
+  }, [trackerOpen]);
+  useEffect(() => {
+    if (!trackerOpen) return;
+    const list = trackerRef.current?.querySelector('.tm-team-create-tracker-menu');
+    const option = document.getElementById(`${prefix}-tracker-option-${activeTracker}`);
+    if (!list || !option) return;
+    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+  }, [trackerOpen, activeTracker, prefix]);
+  function chooseTracker(tracker) {
+    if (!tracker) return;
+    change({
+      target: {
+        name: 'tracker',
+        value: trackerLabel(tracker)
+      }
+    });
+    setTrackerOpen(false);
+  }
+  function trackerKeyDown(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setTrackerOpen(false);
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      setTrackerOpen(true);
+      const last = matchingTrackers.length - 1;
+      function _getVariant() {
+          return event.key === 'ArrowDown' ? 1 : -1;
+        }
+      setActiveTracker(index => {
+        function _getVariant2() {
+          return event.key === 'End' ? Math.max(0, last) : Math.max(0, Math.min(last, index + _getVariant()));
+        }
+        return !trackerOpen || event.key === 'Home' ? 0 : _getVariant2();
+      });
+    } else if (event.key === 'Enter' && trackerOpen) {
+      event.preventDefault();
+      chooseTracker(matchingTrackers[activeTracker]);
+    }
+  }
+  useEffect(() => {
+    setForm(previous => {
+      return {
+        ...previous,
+        streamId: ''
+      };
+    });
+    setMarkets([]);
+  }, [initialStreamId]);
+  useEffect(() => {
+    const request = ++generation.current;
+    submitting.current = false;
+    setSaving(false);
+    setLoading(true);
+    setLoadError('');
+    async function load() {
+      try {
+        const userResponse = await fetchUserInfo({});
+        if (!userResponse.ok) throw new Error('Не удалось получить данные пользователя');
+        const user = await userResponse.json();
+        const userRole = getPrimaryRole(user.roles);
+        if (!['TRACKER', 'ADMIN', 'SUPER_ADMIN'].includes(userRole)) throw new Error('Нет доступа к созданию команды');
+        if (request === generation.current) setCurrentUser(user);
+        const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(userRole);
+        const [streamList, trackerList] = await Promise.all([loadPages(page => {
+          return fetchStreams({
+            page,
+            size: 100,
+            admin: isAdmin,
+            sort: ['startDate,desc', 'name,asc']
+          });
+        }), isAdmin ? loadPages(page => {
+          return fetchTrackers({
+            page,
+            size: 100,
+            sort: ['fullName,asc'],
+            filters: [{
+              fieldName: 'accountNonLocked',
+              type: 'EQ',
+              value: true
+            }]
+          });
+        }) : Promise.resolve([])]);
+        if (request !== generation.current) return;
+        const today = new Date();
+        const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+        const active = streamList.filter(stream => {
+          return stream.active === true && (!stream.endDate || stream.endDate >= todayKey);
+        });
+        setStreams(active);
+        setTrackers(trackerList.filter(tracker => {
+          return tracker.enabled === true;
+        }));
+        setForm(previous => {
+          return {
+            ...previous,
+            streamId: previous.streamId || (active.some(stream => {
+              return String(stream.id) === String(initialStreamId);
+            }) ? String(initialStreamId) : '')
+          };
+        });
+      } catch (error_) {
+        if (request === generation.current) setLoadError(error_.message || 'Не удалось загрузить данные формы');
+      } finally {
+        if (request === generation.current) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      generation.current += 1;
+    };
+  }, [initialStreamId, attempt]);
+  function change(event) {
+    const {
+      name,
+      value
+    } = event.target;
+    setForm(previous => {
+      return {
+        ...previous,
+        [name]: value
+      };
+    });
+    setErrors(previous => {
+      return {
+        ...previous,
+        [name]: ''
+      };
+    });
+    setError('');
+    if (name === 'streamId') {
+      setMarkets([]);
+      if (marketRef.current) marketRef.current.open = false;
+      setErrors(previous => {
+        return {
+          ...previous,
+          markets: ''
+        };
+      });
+    }
+  }
+  function toggleMarket(market) {
+    const selected = markets.includes(market.id);
+    if (!selected && markets.length >= 3) {
+      setErrors(previous => {
+        return {
+          ...previous,
+          markets: 'Нельзя выбрать больше 3 рынков НТИ'
+        };
+      });
+      return;
+    }
+    setMarkets(previous => {
+      return selected ? previous.filter(id => {
+        return id !== market.id;
+      }) : [...previous, market.id];
+    });
+    setErrors(previous => {
+      return {
+        ...previous,
+        markets: ''
+      };
+    });
+    setError('');
+  }
+  async function create(event) {
+    event.preventDefault();
+    if (submitting.current || loading || loadError) return;
+    const invalid = validateTeamForm(form, selectedStream, admin, selectedTracker, markets, allowedMarkets);
+    setErrors(invalid);
+    if (Object.keys(invalid).length) {
+      const first = Object.keys(invalid)[0];
+      if (first === 'markets') marketRef.current?.querySelector('summary')?.focus();else formRef.current?.elements.namedItem(first)?.focus();
+      return;
+    }
+    const request = generation.current;
+    submitting.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      const query = new URLSearchParams({
+        streamId: selectedStream.id
+      });
+      if (admin) query.set('username', selectedTracker.username);
+      const response = await fetch(`${backendURLBackend}/api/v1/${admin ? 'admin/' : ''}team-card?${query}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getCsrfConfigForFetch()
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: form.name.trim(),
+          description: form.description.trim(),
+          meetingRoomLink: form.meetingRoomLink.trim(),
+          ntiMarketIds: markets,
+          readinessLevel: form.readinessLevel,
+          trackerFullName: admin ? selectedTracker.fullName : currentUser.fullName
+        })
+      });
+      const result = await readCreatedTeam(response);
+      if (request === generation.current) navigate(`/teamcard/${result.id}`, {
+        replace: true,
+        state: {
+          ...location.state,
+          from: teamReturnTarget(location.state, role),
+          streamId: selectedStream.id
+        }
+      });
+    } catch (error_) {
+      if (request === generation.current) setError(error_.message || 'Не удалось создать команду');
+    } finally {
+      if (request === generation.current) {
+        submitting.current = false;
+        setSaving(false);
+      }
+    }
+  }
+  const hintId = name => {
+    return `${prefix}-${name}-hint`;
+  };
+  function _renderContent() {
+    return admin ? 'Команды' : 'Мои команды';
+  }
+  function _renderContent2() {
+    return admin ? 'Поля со звёздочкой обязательны' : 'Команда появится в «Мои команды», вы — её трекер';
+  }
+  function _renderContent3() {
+    return error || 'Проверьте выделенные поля';
+  }
+  function _renderContent4() {
+    return (error || Object.values(errors).some(Boolean)) && <div className="tm-team-create-error" role="alert">{_renderContent3()}</div>;
+  }
+  function _renderContent5() {
+    return errors.streamId || (admin ? 'Рынки и лимит встреч берутся из потока' : 'Только активные потоки, доступные вам');
+  }
+  function _renderContent6() {
+    return errors.name && <p className="is-error" id={hintId('name')}>{errors.name}</p>;
+  }
+  function _renderContent7() {
+    return admin && ' *';
+  }
+  function _renderContent9() {
+    return matchingTrackers.length ? matchingTrackers.map((tracker, index) => {
+      function _renderContent8() {
+        return tracker.fullName || tracker.username;
+      }
+      return <button type="button" key={tracker.username} id={`${prefix}-tracker-option-${index}`} aria-pressed={selectedTracker?.username === tracker.username} className={`tm-team-create-tracker-option${index === activeTracker ? ' is-active' : ''}`} onMouseDown={event => {
+        return event.preventDefault();
+      }} onPointerMove={() => {
+        return setActiveTracker(index);
+      }} onClick={() => {
+        return chooseTracker(tracker);
+      }}>
+                  <span>{_renderContent8()}</span><small>@{tracker.username}</small>
+                </button>;
+    }) : <output>Трекеры не найдены</output>;
+  }
+  function _renderContent0() {
+    return trackerOpen && <fieldset className="tm-team-create-tracker-menu" id={`${prefix}-trackers`} aria-label="Трекеры">
+                {_renderContent9()}
+              </fieldset>;
+  }
+  function _getVariant3() {
+      return trackerOpen ? `${prefix}-trackers` : undefined;
+    }
+  function _getVariant4() {
+      return trackerOpen && matchingTrackers[activeTracker] ? `${prefix}-tracker-option-${activeTracker}` : undefined;
+    }
+  function _renderContent1() {
+    return admin ? <div className="tm-team-create-tracker" ref={trackerRef} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTrackerOpen(false); }}>
+              <input id={`${prefix}-tracker`} name="tracker" type="search" autoComplete="off" value={form.tracker} onChange={event => {
+        change(event);
+        setActiveTracker(0);
+        setTrackerOpen(true);
+      }} onClick={() => {
+        setActiveTracker(0);
+        setTrackerOpen(true);
+      }} onKeyDown={trackerKeyDown} placeholder="Выберите трекера или найдите по имени / логину" aria-autocomplete="list" aria-controls={_getVariant3()} aria-activedescendant={_getVariant4()} aria-invalid={Boolean(errors.tracker)} aria-describedby={hintId('tracker')} />
+              <ChevronIcon expanded={trackerOpen} className="tm-team-create-tracker-chevron" />
+              {_renderContent0()}
+            </div> : <input id={`${prefix}-tracker`} value={`Вы — ${currentUser.fullName || currentUser.username}`} readOnly />;
+  }
+  function _renderContent10() {
+    return errors.tracker || (admin ? 'В списке только подтверждённые активные трекеры' : 'Сменить трекера может администратор');
+  }
+  function _renderContent11() {
+    return markets.length ? allowedMarkets.filter(market => {
+      return markets.includes(market.id);
+    }).map(market => {
+      return market.displayName || market.name;
+    }).join(', ') : 'Выберите рынки';
+  }
+  function _getVariant5() {
+      return !allowedMarkets.length ? <p>У потока пока нет рынков НТИ</p> : allowedMarkets.map(market => {
+        function _renderContent12() {
+          return market.displayName || market.name;
+        }
+        return <label key={market.id}><input type="checkbox" checked={markets.includes(market.id)} onChange={() => {
+            return toggleMarket(market);
+          }} />{_renderContent12()}</label>;
+      });
+    }
+  function _renderContent13() {
+    return !selectedStream ? <p>Сначала выберите поток</p> : _getVariant5();
+  }
+  function _renderContent14() {
+    return errors.markets || 'До 3 рынков из списка потока';
+  }
+  function _renderContent15() {
+    return errors.readinessLevel && <p id={hintId('readinessLevel')} className="is-error">{errors.readinessLevel}</p>;
+  }
+  function _renderContent16() {
+    return errors.meetingRoomLink || 'Трекер откроет её кнопкой «Подключиться»';
+  }
+  function _renderContent17() {
+    return saving ? 'Создаём…' : 'Создать команду';
+  }
+  function _getVariant6() {
+      return errors.streamId ? 'is-error' : '';
+    }
+  function _getVariant7() {
+      return errors.name ? hintId('name') : undefined;
+    }
+  function _getVariant8() {
+      return errors.tracker ? 'is-error' : '';
+    }
+  function _getVariant9() {
+      return errors.markets ? 'is-error' : '';
+    }
+  function _getVariant0() {
+      return errors.readinessLevel ? hintId('readinessLevel') : undefined;
+    }
+  function _getVariant1() {
+      return errors.meetingRoomLink ? 'is-error' : '';
+    }
+  function _getVariant10() {
+      return loadError ? <div className="tm-team-create-card" role="alert"><p>{loadError}</p>
+        <button className="tm-team-create-button" type="button" onClick={() => {
+          return setAttempt(value => {
+            return value + 1;
+          });
+        }}>Повторить</button></div> : <form className="tm-team-create-card" ref={formRef} noValidate onSubmit={create}>
+        {_renderContent4()}
+        <fieldset className="tm-team-create-controls" disabled={saving}>
+          <div className="tm-team-create-field"><label htmlFor={`${prefix}-stream`}>Поток *</label>
+            <SelectBox id={`${prefix}-stream`} name="streamId" value={form.streamId} onChange={change} required aria-invalid={Boolean(errors.streamId)} aria-describedby={hintId('streamId')}>
+              <option value="">Выберите поток</option>{streams.map(stream => {
+                return <option key={stream.id} value={stream.id}>{stream.name}</option>;
+              })}
+            </SelectBox><p id={hintId('streamId')} className={_getVariant6()}>{_renderContent5()}</p>
+          </div>
+          <div className="tm-team-create-field"><label htmlFor={`${prefix}-name`}>Название команды *</label>
+            <input id={`${prefix}-name`} name="name" value={form.name} onChange={change} required placeholder="Например: Нейросканер" aria-invalid={Boolean(errors.name)} aria-describedby={_getVariant7()} />
+            {_renderContent6()}
+          </div>
+          <div className="tm-team-create-field"><label htmlFor={`${prefix}-tracker`}>Трекер{_renderContent7()}</label>
+            {_renderContent1()}
+            <p id={hintId('tracker')} className={_getVariant8()}>{_renderContent10()}</p>
+          </div>
+          <fieldset className="tm-team-create-markets"><legend>Рынки НТИ *</legend>
+            <details ref={marketRef}><summary aria-describedby={hintId('markets')} aria-invalid={Boolean(errors.markets)}>
+              {_renderContent11()}</summary>
+              <div className="tm-team-create-market-options">{_renderContent13()}</div>
+            </details><p id={hintId('markets')} className={_getVariant9()}>{_renderContent14()}</p>
+          </fieldset>
+          <div className="tm-team-create-field"><label htmlFor={`${prefix}-trl`}>Уровень TRL *</label>
+            <SelectBox id={`${prefix}-trl`} name="readinessLevel" value={form.readinessLevel} onChange={change} required aria-invalid={Boolean(errors.readinessLevel)} aria-describedby={_getVariant0()}>
+              <option value="">Выберите</option>{trlLevels.map(level => {
+                return <option key={level}>{level}</option>;
+              })}
+            </SelectBox>{_renderContent15()}
+          </div>
+          <div className="tm-team-create-field"><label htmlFor={`${prefix}-room`}>Ссылка на комнату для встреч *</label>
+            <input id={`${prefix}-room`} type="url" name="meetingRoomLink" value={form.meetingRoomLink} onChange={change} required placeholder="https://telemost.yandex.ru/…" aria-invalid={Boolean(errors.meetingRoomLink)} aria-describedby={hintId('meetingRoomLink')} />
+            <p id={hintId('meetingRoomLink')} className={_getVariant1()}>{_renderContent16()}</p>
+          </div>
+          <div className="tm-team-create-field"><label htmlFor={`${prefix}-description`}>Описание</label>
+            <textarea id={`${prefix}-description`} name="description" value={form.description} onChange={change} placeholder="Чем занимается команда, сколько человек" rows={4} />
+          </div>
+        </fieldset>
+        <div className="tm-team-create-actions"><button className="tm-team-create-button tm-team-create-button-primary" type="submit" disabled={saving || !streams.length}>{_renderContent17()}</button>
+          <button className="tm-team-create-button" type="button" disabled={saving} onClick={() => {
+            return navigate(back, {
+              state: location.state?.returnState
+            });
+          }}>Отмена</button></div>
+      </form>;
+    }
+  function _renderContent18() {
+    return loading ? <output className="tm-team-create-card">Загрузка данных формы…</output> : _getVariant10();
+  }
+  return <AppShell role={role}><div className="tm-team-create">
+    <nav className="tm-team-create-breadcrumbs" aria-label="Хлебные крошки"><Link to={back} state={location.state?.returnState}>{_renderContent()}</Link><span aria-hidden="true">/</span><span>Новая команда</span></nav>
+    <div className="tm-team-create-heading"><h1>Новая команда</h1><p>{_renderContent2()}</p></div>
+    {_renderContent18()}
+  </div></AppShell>;
+}

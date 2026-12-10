@@ -3,8 +3,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import WeeklyTeamReports from "./WeeklyTeamReports";
 
-const lowGrade = "Скачать список с низким рейтингом";
-const missedMeetings = "Скачать список с пропущенными встречами";
+const lowGrade = "Низкий рейтинг";
+const missedMeetings = "Пропущенные встречи";
+const chooseReport = name => {
+  fireEvent.click(screen.getByRole('button', { name: 'Скачать сводку' }));
+  fireEvent.click(screen.getByRole('button', { name }));
+};
 const originalFetch = global.fetch;
 const createObjectURL = URL.createObjectURL;
 const revokeObjectURL = URL.revokeObjectURL;
@@ -23,17 +27,35 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+test('keeps downloads in a compact disclosure and dismisses it without downloading', () => {
+  render(<WeeklyTeamReports />);
+  const trigger = screen.getByRole('button', { name: 'Скачать сводку' });
+  expect(screen.queryByRole('button', { name: lowGrade })).not.toBeInTheDocument();
+  fireEvent.click(trigger);
+  expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const option = screen.getByRole('button', { name: lowGrade });
+  option.focus();
+  fireEvent.keyDown(option, { key: 'Escape' });
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(trigger);
+  fireEvent.pointerDown(document.body);
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
 test("requests the current week by default and handles an empty list", async () => {
   global.fetch.mockResolvedValue({ status: 204 });
   render(<WeeklyTeamReports />);
 
-  fireEvent.click(screen.getByRole("button", { name: lowGrade }));
+  chooseReport(lowGrade);
   expect(screen.getByText("Формируем отчёт…")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: missedMeetings })).toBeDisabled();
+  expect(screen.getByRole("button", { name: 'Скачиваем…' })).toBeDisabled();
+  expect(screen.queryByRole('group', { name: 'Тип сводки' })).not.toBeInTheDocument();
   expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/low-grade\?period=CURRENT$/),
     expect.objectContaining({ credentials: "include" }));
   expect(await screen.findByText("За выбранную неделю список пуст.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: missedMeetings })).toBeEnabled();
+  expect(screen.getByRole("button", { name: 'Скачать сводку' })).toBeEnabled();
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
@@ -45,7 +67,7 @@ test.each([
   render(<WeeklyTeamReports />);
 
   fireEvent.change(screen.getByRole("combobox", { name: "Период" }), { target: { value: "PREVIOUS" } });
-  fireEvent.click(screen.getByRole("button", { name: missedMeetings }));
+  chooseReport(missedMeetings);
 
   expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/missed-meetings\?period=PREVIOUS$/),
     expect.any(Object));
@@ -68,11 +90,11 @@ test("downloads the CSV for the selected week and releases its URL", async () =>
   render(<WeeklyTeamReports />);
 
   fireEvent.change(screen.getByRole("combobox", { name: "Период" }), { target: { value: "PREVIOUS" } });
-  fireEvent.click(screen.getByRole("button", { name: missedMeetings }));
+  chooseReport(missedMeetings);
 
   await waitFor(() => expect(onDownload).toHaveBeenCalledWith("missed-meetings-previous.csv", "blob:weekly-report"));
   expect(URL.createObjectURL).toHaveBeenCalledWith(file);
-  expect(document.querySelector('a[download]')).toBeNull();
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
   jest.advanceTimersByTime(1000);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:weekly-report");
 });
@@ -85,7 +107,7 @@ test("does not download a CSV with no bytes", async () => {
     blob: async () => new Blob(),
   });
   render(<WeeklyTeamReports />);
-  fireEvent.click(screen.getByRole("button", { name: lowGrade }));
+  chooseReport(lowGrade);
 
   expect(await screen.findByText("За выбранную неделю список пуст.")).toBeInTheDocument();
   expect(URL.createObjectURL).not.toHaveBeenCalled();
@@ -94,10 +116,10 @@ test("does not download a CSV with no bytes", async () => {
 test("shows an error on a failed request and lets the user retry", async () => {
   global.fetch.mockRejectedValue(new Error("offline"));
   render(<WeeklyTeamReports />);
-  fireEvent.click(screen.getByRole("button", { name: lowGrade }));
+  chooseReport(lowGrade);
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось скачать отчёт");
-  expect(screen.getByRole("button", { name: lowGrade })).toBeEnabled();
+  expect(screen.getByRole("button", { name: 'Скачать сводку' })).toBeEnabled();
 });
 
 test("does not download an HTML response from the login page", async () => {
@@ -107,7 +129,7 @@ test("does not download an HTML response from the login page", async () => {
     headers: new Headers({ "Content-Type": "text/html" }),
   });
   render(<WeeklyTeamReports />);
-  fireEvent.click(screen.getByRole("button", { name: lowGrade }));
+  chooseReport(lowGrade);
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось скачать отчёт");
   expect(URL.createObjectURL).not.toHaveBeenCalled();

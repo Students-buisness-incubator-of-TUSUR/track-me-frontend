@@ -46,9 +46,12 @@ describe("AfterLogin", () => {
 
   const scenarios = [
     { roles: ["ADMIN"], expectedPath: "/streams" },
-    { roles: ["TRACKER"], expectedPath: "/team-cards" },
+    { roles: ["TRACKER"], expectedPath: "/my-meetings" },
     { roles: ["SUPER_ADMIN"], expectedPath: "/streams" },
-    { roles: ["USER"], expectedPath: "/home" },
+    { roles: ["OVERLORD"], expectedPath: "/organizations" },
+    { roles: ["ROLE_TRACKER"], expectedPath: "/my-meetings" },
+    { roles: ["TRACKER", "SUPER_ADMIN"], expectedPath: "/streams" },
+    { roles: ["USER"], expectedPath: "/profile" },
   ];
 
   
@@ -59,6 +62,30 @@ describe("AfterLogin", () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expectedPath));
     expect(localStorage.getItem('csrfToken')).toBe('test-csrf-token');
     expect(localStorage.getItem('csrfHeaderName')).toBe('X-CSRF-TOKEN');
+  });
+
+  it('clears only legacy navigation restoration when organization or identity changes', async () => {
+    sessionStorage.setItem('trackme.navigationScope', JSON.stringify(['old-user', 'org-old', ['ADMIN']]));
+    sessionStorage.setItem('trackerPageState', '{"page":3}');
+    sessionStorage.setItem('trackme.teamGroups.collapsed', '{"old-stream":true}');
+    localStorage.setItem('streamId', 'old-stream');
+    mockGetUserInfo.mockResolvedValue({ username: 'new-user', organizationId: 'org-new', roles: ['ADMIN'] });
+    render(<AfterLogin />);
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/streams'));
+    expect(sessionStorage.getItem('trackerPageState')).toBeNull();
+    expect(sessionStorage.getItem('trackme.teamGroups.collapsed')).toBeNull();
+    expect(localStorage.getItem('streamId')).toBeNull();
+    expect(localStorage.getItem('csrfToken')).toBe('test-csrf-token');
+  });
+
+  it('preserves return pagination for the same identity and organization', async () => {
+    const user = { username: 'same-user', organizationId: 'org-same', roles: ['ADMIN'] };
+    sessionStorage.setItem('trackme.navigationScope', JSON.stringify([user.username, user.organizationId, user.roles]));
+    sessionStorage.setItem('trackerPageState', '{"page":3}');
+    mockGetUserInfo.mockResolvedValue(user);
+    render(<AfterLogin />);
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/streams'));
+    expect(sessionStorage.getItem('trackerPageState')).toBe('{"page":3}');
   });
 
   it.each([

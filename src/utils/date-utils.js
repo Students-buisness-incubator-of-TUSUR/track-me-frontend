@@ -1,3 +1,9 @@
+export const toLocalDateTimeInput = (value) => {
+  const date = new Date(value);
+  const pad = number => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
 export const getMonday = (date) => {
   const d = new Date(date);
   const day = d.getDay(); // 0 = воскресенье, 1 = понедельник, ..., 6 = суббота
@@ -5,7 +11,7 @@ export const getMonday = (date) => {
   const monday = new Date(d);
   monday.setDate(diff);
   monday.setHours(0, 0, 0, 0);
-  return monday.toISOString().split('T')[0]; // возвращаем строку YYYY-MM-DD
+  return toLocalDateTimeInput(monday).slice(0, 10);
 };
 
 export const getMeetingsByWeek = (meetings) => {
@@ -28,7 +34,15 @@ export const getMeetingsByWeek = (meetings) => {
   return weeks;
 };
 
-export const validateMeetingWeekLimit = (allMeetings, newMeetingDate, isNewMeeting = false) => {
+const isBetweenTrackingStages = (date, stages) => {
+  if (!stages || stages.length < 2) return false;
+  const day = toLocalDateTimeInput(date).slice(0, 10);
+  return stages.some(stage => stage.endDate < day)
+    && stages.some(stage => stage.startDate > day)
+    && !stages.some(stage => stage.startDate <= day && day <= stage.endDate);
+};
+
+export const validateMeetingWeekLimit = (allMeetings, newMeetingDate, isNewMeeting = false, trackingStages) => {
   if (!newMeetingDate) {
     return {
       isValid: false,
@@ -54,7 +68,10 @@ export const validateMeetingWeekLimit = (allMeetings, newMeetingDate, isNewMeeti
     const mondayKey = getMonday(date);
     
     // Подсчитываем встречи по неделям
-    const meetingsByWeek = getMeetingsByWeek(allMeetings);
+    const meetings = allMeetings.filter(meeting =>
+      !meeting?.startDate || !isBetweenTrackingStages(meeting.startDate, trackingStages)
+    );
+    const meetingsByWeek = getMeetingsByWeek(meetings);
     
     // Сколько встреч уже есть на этой неделе
     let countThisWeek = meetingsByWeek[mondayKey] || 0;
@@ -79,11 +96,12 @@ export const validateMeetingWeekLimit = (allMeetings, newMeetingDate, isNewMeeti
     //   year: 'numeric'
     // });
     
+    const withinLimit = countThisWeek <= 2 || isBetweenTrackingStages(date, trackingStages);
     return {
-      isValid: countThisWeek <= 2,
+      isValid: withinLimit,
       count: countThisWeek,
       monday: mondayKey,
-      errorMessage: countThisWeek > 2 
+      errorMessage: !withinLimit
         ? `Нельзя сохранить: на этой неделе уже 2 встречи`
         : null
     };
@@ -100,7 +118,7 @@ export const validateMeetingWeekLimit = (allMeetings, newMeetingDate, isNewMeeti
 };
 
 // Функция для проверки переноса даты существующей встречи
-export const validateMeetingDateChange = (allMeetings, meetingId, newDate) => {
+export const validateMeetingDateChange = (allMeetings, meetingId, newDate, trackingStages) => {
   // Создаем копию встреч без текущей редактируемой
   const meetingsWithoutCurrent = allMeetings.filter(m => m.id !== meetingId);
   
@@ -108,7 +126,8 @@ export const validateMeetingDateChange = (allMeetings, meetingId, newDate) => {
   return validateMeetingWeekLimit(
     meetingsWithoutCurrent, // Все встречи кроме редактируемой
     newDate,               // Новая дата
-    true                   // Рассматриваем как добавление новой встречи
+    true,                  // Рассматриваем как добавление новой встречи
+    trackingStages
   );
 };
 

@@ -1,1076 +1,350 @@
-/* global globalThis */
-import {useCallback, useEffect, useMemo, useState} from "react";
-import "./TrackerPage.css";
-import { useLocation, useSearchParams } from "react-router-dom";
-import {useNavigate} from "react-router-dom";
-import StreamPlaceholder from './Заглушка для потока в TrackMe.png';
-import { getCsrfConfigForFetch } from "../../utils/csrf-utils";
-import Header from "../header/header";
-import { useGetUserInfo } from "../../services/util";
-import { getBackendUri } from "../../utils/runtime-env";
-import { orderTrackerTeams } from "./trackerTeamOrder";
-import TrackerInactiveSwitch from "./TrackerInactiveSwitch";
-import { getPrimaryTeamStream, getTeamCardSortQuery } from "../../services/teamCardOrder";
+import SelectBox from '../select-box/select-box';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import AppShell from '../app-shell/AppShell';
+import { useGetUserInfo } from '../../services/util';
+import { fetchStreams, fetchTrackers } from '../../services/requests';
+import { backendURLBackend, backendURLMeeting } from '../../services/constants';
+import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
+import { getPrimaryRole } from '../../utils/user-role';
+import { orderTrackerTeams, paginateTrackerTeams } from './trackerTeamOrder';
+import { getStreamStatus } from '../stream-page/stream-status';
+import './TrackerPage.css';
+import { readAllPages } from '../../services/read-all-pages';
+import usePaginationScroll from '../hooks/usePaginationScroll';
 
-const getTeamListViews = (role, selectedUsername, showAllCards) => {
-    const admin = role === "ADMIN" || role === "SUPER_ADMIN";
-    const trackerScopedView = role === "TRACKER" || (admin && Boolean(selectedUsername));
-    const serverOrderedTeams = admin && !trackerScopedView;
-    return {
-        trackerScopedView,
-        serverOrderedTeams,
-        allTeamsView: serverOrderedTeams && showAllCards,
-        streamTeamsView: serverOrderedTeams && !showAllCards,
-    };
+const statuses = { OK: 'Всё хорошо', WITH_ISSUES: 'Есть проблемы', MANY_ISSUES: 'Серьёзные проблемы' };
+const streamsPerPage = 3;
+const meetingBatchSize = 18;
+const todayKey = () => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
+const shortDate = value => value ? new Date(`${String(value).slice(0, 10)}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const readSession = key => { try { return JSON.parse(sessionStorage.getItem(key)) || {}; } catch { return {}; } };
 
-function TrackerPage({ showAllCards: showAllCardsProp = false }) {
-    const [cards, setCards] = useState([]);
-    const [streamImages, setStreamImages] = useState({});
-    const [streamName, setStreamName] = useState("");
-    // eslint-disable-next-line
-    const [streamId, setStreamId] = useState("");
-    const [streamSDate, setStreamSDate] = useState("");
-    const [streamEDate, setStreamEDate] = useState("");
-    const [error, setError] = useState(null);
-    const [searchQuery, setSearchQuery] = useState("");
-    const [ntiMarkets, setNtiMarkets] = useState([]);
-    const [selectedStreams, setSelectedStreams] = useState([]);
-    const [streams, setStreams] = useState([]);
-    const [userRole, setUserRole] = useState(null);
-    const [username, setusername] = useState(null);
-    const [selectedYears, setSelectedYears] = useState([]);
-    const [isRestoring, setIsRestoring] = useState(true);
-    const restoredPage = globalThis.location.state?.restoredPage;
-    const [searchParams] = useSearchParams();
-const location = useLocation();
-const showAllCards = showAllCardsProp || location.pathname === "/all-team-cards";
-const selectedTrackerUsername = searchParams.get("username");
-const { trackerScopedView, serverOrderedTeams, allTeamsView, streamTeamsView } =
-    getTeamListViews(userRole, selectedTrackerUsername, showAllCards);
-const [showMyTeamsOnly, setShowMyTeamsOnly] = useState(false);
-const [showInactiveStreams, setShowInactiveStreams] = useState(false);
-const [page, setPage] = useState(0);
-const pageSize = 18; // или 10, если хочешь другой размер
-const [totalPages, setTotalPages] = useState(1);
-const [currentFilters, setCurrentFilters] = useState([]);
-    const formatDateToYMD = (dateString) => {
-    if (!dateString) return "";
-  
-    try {
-        const date = new Date(dateString);
-        const year = date.getFullYear();
-        const month = (date.getMonth() + 1).toString().padStart(2, '0');
-        const day = date.getDate().toString().padStart(2, '0');
-        
-        return `${year}.${month}.${day}`;
-    } catch (e) {
-        console.error("Error formatting date:", e);
-        return dateString; // возвращаем как есть, если не удалось преобразовать
-    }
-    };
+async function catalog(request) {
+  return readAllPages(request);
+}
 
-
-    const backendHost = (getBackendUri() || 'http://localhost:8080') + '/backend';
-    // Состояния для отображения панели фильтров и групп чекбоксов
-    const [isVisible, setIsVisible] = useState(false);
-    const [showCheckboxesStream, setShowCheckboxesStream] = useState(false); // Для "Все потоки"
-    const [showCheckboxes2, setShowCheckboxes2] = useState(false); // Для "рынки Нти"
-    const [showCheckboxes3, setShowCheckboxes3] = useState(false); // Для "TRL"
-    const [showCheckboxes, setShowCheckboxes] = useState(false); // Для "год"
-
-    // Состояние для выбранного диапазона TRL
-    const [selectedTrl, setSelectedTrl] = useState([]);
-    const [selectedNtiMarkets, setSelectedNtiMarkets] = useState([]);
-
-    let today = new Date();
-    let year = today.getFullYear();
-    const navigate = useNavigate();
-    // const numberOfCheckboxes = 9;
-    const numberOfCheckboxes1 = year - 2015;
-
-    // Данные для TRL – используем реальные диапазоны
-    const trlRanges = [
-        {id: "trl-0-2", label: "0-2"},
-        {id: "trl-3-5", label: "3-5"},
-        {id: "trl-6-8", label: "6-8"},
-        {id: "trl-9-10", label: "9-10"},
-    ];
-
-    // Обновленный обработчик выбора TRL
-    const handleTrlChange = (trlValue) => {
-        setSelectedTrl((prev) =>
-            prev.includes(trlValue)
-                ? prev.filter((value) => value !== trlValue) // Удаляем, если уже выбран
-                : [...prev, trlValue] // Добавляем, если не выбран
-        );
-    };
-    
-
-    const handleNtiMarketChange = (market) => {
-        setSelectedNtiMarkets((prev) =>
-            prev.includes(market.name)
-                ? prev.filter((name) => name !== market.name) // Remove if already selected
-                : [...prev, market.name] // Add if not selected
-        );
-    };
-
-    const handleStreamChange = (streamName) => {
-        setSelectedStreams((prev) =>
-            prev.includes(streamName)
-                ? prev.filter((name) => name !== streamName)
-                : [...prev, streamName]
-        );
-    };
-    const handleYearChange = (year) => {
-        setSelectedYears((prev) =>
-            prev.includes(year)
-                ? prev.filter((y) => y !== year)
-                : [...prev, year]
-        );
-    };
-    
-    const user = useGetUserInfo();
-    useEffect(() => {
-        setUserRole(user.roles[0]);
-        setusername(user.username);
-    }, [user]);
-
-    useEffect(() => {
-    const savedState = sessionStorage.getItem("trackerPageState");
-    
-    if (savedState) {
-        const parsed = JSON.parse(savedState);
-        if (parsed.page !== undefined) {
-            setPage(parsed.page);
-        }
-    }
-    
-    setIsRestoring(false);
-}, []);
-    
-
-    // Данные для чекбоксов "год"
-    const checkboxesData = Array.from({length: numberOfCheckboxes1}, (_, index) => ({
-        id: `checkbox-${index + 1}`,
-        label: `${index + 2016}`,
-    }));
-
-    const buildTeamCardFilters = useCallback((filters = [], searchParams) => {
-        const allFilters = [...filters];
-
-        if (searchQuery?.trim()) {
-            allFilters.push({ fieldName: "name", type: "LIKE", value: searchQuery.trim() });
-        }
-
-        if (userRole === "ADMIN" || userRole === "SUPER_ADMIN") {
-            if (!showAllCards && streamName && !trackerScopedView) {
-                allFilters.push({ fieldName: "streams.name", type: "EQ", value: streamName });
-            }
-            if (selectedTrackerUsername) {
-                allFilters.push({ fieldName: "username", type: "EQ", value: selectedTrackerUsername });
-            } else if (showMyTeamsOnly) {
-                allFilters.push({ fieldName: "username", type: "EQ", value: username });
-            }
-        } else if (userRole === "TRACKER") {
-            allFilters.push({ fieldName: "username", type: "EQ", value: username });
-        }
-
-        return allFilters;
-    }, [userRole, username, streamName, showAllCards, showMyTeamsOnly, searchQuery, selectedTrackerUsername, trackerScopedView]);
-
-    const getTeamCardsEndpoint = useCallback(() => {
-        return (userRole === "ADMIN" || userRole === "SUPER_ADMIN")
-            ? `${backendHost}/api/v1/admin/team-cards`
-            : `${backendHost}/api/v1/team-cards`;
-    }, [userRole, backendHost]);
-
-    const sortParams = getTeamCardSortQuery(allTeamsView, streamTeamsView);
-
-    // Функция для запроса карточек с заданными фильтрами
-   const fetchCards = useCallback((filters = [], searchParams) => {
-    if (!userRole || !username) return;
-
-    const allFilters = buildTeamCardFilters(filters, searchParams);
-    const endpoint = getTeamCardsEndpoint();
-
-    const trackerView = trackerScopedView;
-    const requestSize = trackerView ? 100 : pageSize;
-    const requestPage = (requestedPage) => fetch(`${endpoint}?page=${requestedPage}&size=${requestSize}&${sortParams}`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            ...getCsrfConfigForFetch()
-        },
-        credentials: "include",
-        body: JSON.stringify({ filters: allFilters }),
-    })
-        .then((response) => {
-            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-            return response.json();
-        });
-
-    requestPage(trackerView ? 0 : page)
-        .then(async (data) => {
-            if (data?.content) {
-                const remainingPages = trackerView
-                    ? Array.from({ length: Math.max(0, (data.page?.totalPages || 1) - 1) }, (_, index) => index + 1)
-                    : [];
-                const additionalPages = await Promise.all(remainingPages.map(requestPage));
-                const pageCards = [data, ...additionalPages].flatMap((result) =>
-                    Array.isArray(result.content) ? result.content : []
-                );
-                const cardsArray = trackerView
-                    ? Array.from(new Map(pageCards.map((card) => [card.id, card])).values())
-                    : pageCards;
-                const mappedCards = cardsArray.map(card => ({ ...card, _showFull: false }));
-                if (!trackerView && !serverOrderedTeams) {
-                    mappedCards.sort((a, b) => {
-                        if (a.passive && !b.passive) return 1;
-                        if (!a.passive && b.passive) return -1;
-                        const gradeA = a.averageGrade ?? 0;
-                        const gradeB = b.averageGrade ?? 0;
-                        if (gradeB !== gradeA) return gradeB - gradeA;
-                        return (a.name || '').localeCompare(b.name || '');
-                    });
-                }
-                setCards(mappedCards);
-                setTotalPages(data?.page?.totalPages || 1);
-            }
-        })
-        .catch((err) => {
-            console.error("Error fetching cards:", err);
-            setError(`Ошибка при загрузке карточек: ${err.message}`);
-        });
-}, [userRole, username, buildTeamCardFilters, getTeamCardsEndpoint, page, trackerScopedView, serverOrderedTeams, sortParams]);
-
- // ✅ streamName в зависимости
-
-    const fetchStreamImage = useCallback(async (streamId) => {
-  try {
-    const response = await fetch(`${backendHost}/api/v1/streams/${streamId}/image`, {
-      credentials: 'include'
-    });
-    
-    if (!response.ok) {
-      throw new Error('Image not found');
-    }
-    
-    const blob = await response.blob();
-    return URL.createObjectURL(blob);
-  } catch (error) {
-    console.error('Error fetching stream image:', error);
-    return null; // или URL дефолтного изображения
+export function teamFilters({ query, status, stream, tracker, mine, username, admin, completed, markets, trls, years, today }) {
+  const filters = [];
+  if (query.trim()) filters.push({ fieldName: 'name', type: 'LIKE', value: query.trim() });
+  if (status) filters.push({ fieldName: 'status', type: 'EQ', value: status });
+  if (stream) filters.push({ fieldName: 'streams.name', type: 'EQ', value: stream });
+  let targetUser = username;
+  if (admin) targetUser = tracker || (mine ? username : '');
+  if (targetUser) filters.push({ fieldName: 'username', type: 'EQ', value: targetUser });
+  if (!completed) {
+    filters.push({ fieldName: 'streams.startDate', type: 'LTE', value: today },
+      { fieldName: 'streams.endDate', type: 'GTE', value: today });
   }
-}, [backendHost]);
-useEffect(() => {
-  if (!userRole) return;
+  if (markets.length) filters.push({ fieldName: 'ntiMarkets.name', type: 'IN', values: markets });
+  if (trls.length) filters.push({ fieldName: 'readinessLevel', type: 'IN', values: trls });
+  if (years.length) filters.push({ fieldName: 'streams.year', type: 'IN', values: years });
+  return filters;
+}
 
-  const isTracker = userRole === "TRACKER";
-  const url = isTracker
-    ? `${backendHost}/api/v1/streams?page=0&size=150`
-    : `${backendHost}/api/v1/admin/streams?page=0&size=150`;
+async function nextMeeting(teamId, signal, page = 0) {
+    const params = new URLSearchParams({ teamCardId: teamId, page, size: 100, sort: 'startDate,asc' });
+    const response = await fetch(`${backendURLMeeting}/api/v1/meetings?${params}`, { credentials: 'include', signal });
+    if (!response.ok) throw new Error('Не удалось загрузить встречи');
+    const data = await response.json();
+    const upcoming = (data.content || []).filter(meeting => meeting.status === 'SCHEDULED' && new Date(meeting.startDate) > new Date())
+      .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+    if (upcoming.length) return upcoming[0].startDate;
+    const count = data.page?.totalPages || data.totalPages || 1;
+    return page + 1 < count ? nextMeeting(teamId, signal, page + 1) : null;
+}
 
-  const options = {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...getCsrfConfigForFetch()
-    },
-    credentials: "include",
-    body: JSON.stringify({ filters: [] }),
-  };
+function teamHeading(selectedTracker, admin) {
+  if (selectedTracker) return 'Команды трекера';
+  return admin ? 'Команды' : 'Мои команды';
+}
 
-  fetch(url, options)
-    .then((response) => {
-      if (!response.ok) throw new Error("Ошибка при загрузке потоков");
-      return response.json();
-    })
-    .then(async (data) => {
-      const list = data?.content ?? [];
-      const streamsWithNames = await Promise.all(list.map(async (stream) => {
-        const imageUrl = await fetchStreamImage(stream.id);
-        return {
-          id: stream.id,
-          name: stream.name,
-          startDate: stream.startDate,
-          endDate: stream.endDate,
-          imageUrl: imageUrl
-        };
-      }));
+function teamStatus(card) {
+  if (card.passive) return 'Отчислена';
+  if (card.enabled === false) return 'Завершена';
+  return statuses[card.status] || 'Нет статуса';
+}
 
-      setStreams(streamsWithNames);
+function nextMeetingLabel(date) {
+  if (date === undefined) return '—';
+  if (date === null) return 'Не запланирована';
+  return new Date(date).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
 
-      // Обновляем изображения в состоянии
-      const imagesMap = {};
-      streamsWithNames.forEach(stream => {
-        if (stream.imageUrl) {
-          imagesMap[stream.id] = stream.imageUrl;
-        }
+async function loadNextMeetings(list, signal, isActive, onBatch, offset = 0) {
+  if (!isActive() || offset >= list.length) return;
+  const batch = list.slice(offset, offset + meetingBatchSize);
+  const dates = await Promise.allSettled(batch.map(card => nextMeeting(card.id, signal)));
+  if (!isActive()) return;
+  onBatch(Object.fromEntries(dates.flatMap((result, index) =>
+    result.status === 'fulfilled' ? [[batch[index].id, result.value]] : [])));
+  return loadNextMeetings(list, signal, isActive, onBatch, offset + meetingBatchSize);
+}
+
+export default function TrackerPage() {
+  const user = useGetUserInfo();
+  const role = getPrimaryRole(user?.roles);
+  const username = user?.username || '';
+  const admin = ['ADMIN', 'SUPER_ADMIN'].includes(role);
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const [cards, setCards] = useState([]);
+  const [streams, setStreams] = useState([]);
+  const [trackers, setTrackers] = useState([]);
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const cardCache = useRef(null);
+  const [loading, setLoading] = useState(true);
+  const [loadedPage, setLoadedPage] = useState(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalElements, setTotalElements] = useState(null);
+  const [nextDates, setNextDates] = useState({});
+  const [collapsed, setCollapsed] = useState(() => readSession('trackme.teamGroups.collapsed'));
+  const [expanded, setExpanded] = useState(() => {
+    const saved = readSession('trackerPageState');
+    return saved.path === location.pathname + location.search ? saved.expanded || {} : {};
+  });
+  const query = params.get('q') || '';
+  const status = params.get('status') || '';
+  const selectedTracker = admin ? params.get('username') || '' : '';
+  const mine = params.get('mine') === '1';
+  const completed = params.get('completed') === '1';
+  const passive = params.get('passive') === '1';
+  const markets = params.getAll('market');
+  const trls = params.getAll('trl');
+  const years = params.getAll('year');
+  const pageValue = Number(params.get('page') || 0);
+  const page = Number.isInteger(pageValue) && pageValue >= 0 ? pageValue : 0;
+  const listStart = usePaginationScroll(page, !loading && !error && loadedPage === page);
+  const legacyStream = location.pathname === '/team-cards' && !selectedTracker ? localStorage.getItem('streamId') || '' : '';
+  const selectedStream = params.get('stream') === 'all' ? '' : params.get('stream') || legacyStream;
+  let orderMode = 'personal';
+  if (admin && !selectedTracker && !mine) orderMode = 'all';
+  if (selectedStream) orderMode = 'stream';
+  const streamName = streams.find(stream => String(stream.id) === selectedStream)?.name || '';
+  const filters = JSON.stringify(teamFilters({ query, status, stream: streamName, tracker: selectedTracker, mine, username, admin,
+    completed, passive, markets, trls, years, today: todayKey() }));
+  const marketOptions = [...new Map(streams.flatMap(stream => (stream.ntiMarkets || []).map(market => [market.name, market]))).values()];
+  const yearOptions = [...new Set(streams.map(stream => stream.startDate?.slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+  const activeFilters = Boolean(query || status || selectedStream || selectedTracker || mine || completed || passive || markets.length || trls.length || years.length);
+  const groups = useMemo(() => {
+    const ordered = orderTrackerTeams(cards, streams, todayKey(), { mode: orderMode, streamId: selectedStream }).cards;
+    const result = new Map();
+    for (const card of ordered) {
+      const key = card._streamKey || 'unassigned';
+      const stream = card._primaryStream || {};
+      const full = { ...streams.find(item => String(item.id || item.name) === key), ...stream };
+      if (!result.has(key)) result.set(key, { key, stream: full, cards: [] });
+      result.get(key).cards.push(card);
+    }
+    return [...result.values()];
+  }, [cards, streams, orderMode, selectedStream]);
+
+  useEffect(() => {
+    let active = true;
+    setCatalogError(false);
+    setCatalogLoaded(false);
+    if (!role) return;
+    Promise.all([
+      catalog(page => fetchStreams({ page, size: 100, admin, sort: ['startDate,desc', 'name,asc'] })),
+      admin ? catalog(page => fetchTrackers({ page, size: 100, sort: ['fullName,asc'], filters: [] })) : Promise.resolve([]),
+    ]).then(([streamData, trackerData]) => {
+      if (active) { setStreams(streamData); setTrackers(trackerData); }
+    }).catch(() => { if (active) setCatalogError(true); })
+      .finally(() => { if (active) setCatalogLoaded(true); });
+    return () => { active = false; };
+  }, [role, admin, catalogAttempt]);
+
+  useEffect(() => {
+    if (!role || !username) return;
+    if (!catalogLoaded) return;
+    if (selectedStream && !streamName) { setError('Не удалось найти выбранный поток. Сбросьте фильтр или повторите загрузку потоков.'); setLoading(false); return; }
+    let active = true;
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    setNextDates({});
+    const cacheKey = JSON.stringify([admin, username, filters, attempt]);
+    // ponytail: the backend allowlist has no passive filter. Read all matching pages before
+    // client-side passive filtering and whole-stream pagination; replace this join when server filtering is added.
+    const requestCards = cardCache.current?.key === cacheKey ? Promise.resolve(cardCache.current.items)
+      : readAllPages(serverPage => {
+        const query = new URLSearchParams({ page: serverPage, size: 100 });
+        ['enabled,desc', 'streams.startDate,desc', 'averageGrade,desc', 'name,asc'].forEach(sort => query.append('sort', sort));
+        return fetch(`${backendURLBackend}/api/v1/${admin ? 'admin/' : ''}team-cards?${query}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...getCsrfConfigForFetch() },
+          credentials: 'include', body: JSON.stringify({ filters: JSON.parse(filters) }), signal: controller.signal,
+        });
       });
-      setStreamImages(imagesMap);
-
-      // Остальная логика...
-    })
-    .catch((error) => {
-      console.error("Ошибка при получении потоков:", error);
-    });
-}, [backendHost, userRole, fetchStreamImage]);
-    
-useEffect(() => {
-  return () => {
-    // Очищаем URL объектов при размонтировании
-    Object.values(streamImages).forEach(url => {
-      if (url) URL.revokeObjectURL(url);
-    });
-  };
-}, [streamImages]);
-    useEffect(() => {
-        // Проверяем роль при загрузке компонента
-        const role = localStorage.getItem("userRole");
-        console.log("Initial role check:", role);
-
-        
-
-        fetch(`${backendHost}/api/v1/streams/nti-markets`, {
-            method: "GET",
-            credentials: "include"
-        })
-            .then((response) => {
-                if (!response.ok) {
-                    throw new Error("Ошибка при загрузке рынков НТИ");
-                }
-                return response.json();
-            })
-            .then((data) => {
-                setNtiMarkets(data);
-            })
-            .catch((error) => {
-                console.error(error);
-            });
-    }, [backendHost]);
-    
-
-
-    useEffect(() => {
-    if (!userRole) return;
-
-    const isTracker = userRole === "TRACKER";
-const url = isTracker
-    ? `${backendHost}/api/v1/streams?page=0&size=150`
-    : `${backendHost}/api/v1/admin/streams?page=0&size=150`;
-
-const options = {
-    method: "POST", // Всегда POST
-    headers: {
-        "Content-Type": "application/json",
-        ...getCsrfConfigForFetch()
-    },
-    credentials: "include",
-    body: JSON.stringify({ filters: [] }), // Отправляем пустые фильтры для всех
-};
-
-    fetch(url, options)
-        .then((response) => {
-            if (!response.ok) {
-                throw new Error("Ошибка при загрузке потоков");
-            }
-            return response.json();
-        })
-        .then((data) => {
-            const list = data?.content ?? [];
-
-            const streamsWithNames = list.map((stream) => ({
-                id: stream.id,
-                name: stream.name,
-                startDate: stream.startDate,
-                endDate: stream.endDate,
-            }));
-
-            setStreams(streamsWithNames);
-
-            // Запоминаем в localStorage первый поток, если он есть
-            const firstStream = streamsWithNames[0];
-            if (firstStream) {
-    if (!localStorage.getItem("streamName")) {
-        localStorage.setItem("streamName", firstStream.name);
-        localStorage.setItem("streamId", firstStream.id);
-        localStorage.setItem("streamSDate", firstStream.startDate);
-        localStorage.setItem("streamEDate", firstStream.endDate);
-    }
-
-    setStreamName(localStorage.getItem("streamName") || firstStream.name);
-    setStreamId(localStorage.getItem("streamId") || firstStream.id);
-    setStreamSDate(localStorage.getItem("streamSDate") || firstStream.startDate);
-    setStreamEDate(localStorage.getItem("streamEDate") || firstStream.endDate);
-}
-
-        })
-        .catch((error) => {
-            console.error("Ошибка при получении потоков:", error);
-        });
-}, [backendHost, userRole]);
-
-
-    const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const trackerOrder = useMemo(() => orderTrackerTeams(cards, streams, todayKey), [cards, streams, todayKey]);
-    let filteredCards = cards;
-    if (trackerScopedView) {
-        filteredCards = trackerOrder.cards;
-        if (!showInactiveStreams) {
-            filteredCards = filteredCards.filter((card) => card._streamActive);
-        }
-    }
-    const totalPagesToUse = trackerScopedView ? Math.max(1, Math.ceil(filteredCards.length / pageSize)) : totalPages;
-    const visibleCards = trackerScopedView ? filteredCards.slice(page * pageSize, (page + 1) * pageSize) : cards;
-
-    useEffect(() => {
-        if (trackerScopedView && cards.length > 0 && page >= totalPagesToUse) {
-            setPage(totalPagesToUse - 1);
-        }
-    }, [trackerScopedView, cards, page, totalPagesToUse]);
-
-    const handleShowMore = () => {
-        if (page + 1 < totalPagesToUse) {
-            setPage((prev) => prev + 1);
-        }
-    };
-
-    const handleShowPrevious = () => {
-        if (page > 0) {
-            setPage((prev) => prev - 1);
-        }
-    };
-
-    const renderCardList = () => {
-        if (error) return <p className="error-message">{error}</p>;
-        if (filteredCards.length === 0) return <p>Ничего не найдено по запросу</p>;
-        const toggleDescription = (cardId) => {
-            setCards((prev) =>
-                prev.map((c) =>
-                    c.id === cardId ? { ...c, _showFull: !c._showFull } : c
-                )
-            );
-        };
-
-        return visibleCards.map((card) => {
-            const cardStream = card._primaryStream || (allTeamsView ? getPrimaryTeamStream(card) : card.streams?.[0]);
-            let statusClass = "";
-            let statusText = "Активно";
-            if (!card.enabled) {
-                statusClass = "inactive";
-                statusText = "Завершено";
-            } else if (card.passive) {
-                statusClass = "passive";
-                statusText = "Отчислена";
-            }
-            const navigateToCard = () => {
-                sessionStorage.setItem(
-                    "trackerPageState",
-                    JSON.stringify({
-                        page: page,
-                        scrollY: globalThis.scrollY,
-                        cardId: card.id
-                    })
-                );
-                navigate(`/teamcard/${card.id}`, {
-                    state: {
-                        from: globalThis.location.pathname,
-                        page: page,
-                        returnScroll: globalThis.scrollY,
-                        returnCardId: card.id
-                    }
-                });
-            };
-
-            return (
-                <div 
-  className="card" 
-  key={card.id} 
-  data-card-id={card.id}
-  onClick={navigateToCard}
-  onKeyDown={(e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      navigateToCard();
-    }
-  }}
-  tabIndex={0}
-  role="button"
-  aria-label={`Перейти к карточке команды ${card.name}`}
->
-  <div className="card-image">
-    {card?.averageGrade !== undefined && card?.averageGrade !== null && (
-      <div className={`card-image-rating ${
-        card.averageGrade >= 0.51 ? 'rating-green' :
-        card.averageGrade >= 0.26 ? 'rating-yellow' :
-        'rating-red'
-      }`}>
-        {card.averageGrade.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-      </div>
-    )}
-    <img 
-      src={card.streams?.[0]?.id && streamImages[card.streams[0].id] ? streamImages[card.streams[0].id] : StreamPlaceholder}
-      alt=""
-      onError={(e) => {
-        e.target.src = StreamPlaceholder;
-        e.target.onerror = null;
-      }}
-      className="stream-image"
-    />
-  </div>
-                            <span className={`status ${statusClass}`}>
-                                {statusText}
-                            </span>
-
-                            <div className="card-content">
-                                <div className="text-container project-title">
-                                    <h3>{card.name}</h3>
-                                </div>
-                                <div className="text-container">
-  <div className={`project-description ${card._showFull ? "expanded" : ""}`}>
-    <p>{card.description}</p>
-  </div>
-
-  {card.description.length > 100 && (
-    <div
-  className="show-more-text"
-  onClick={(e) => {
-    e.stopPropagation();
-    toggleDescription(card.id);
-  }}
-  onKeyDown={(e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      toggleDescription(card.id);
-    }
-  }}
-  tabIndex={0}
-  role="button"
-  aria-label={card._showFull ? "Свернуть описание" : "Показать полное описание"}
->
-  {card._showFull ? "Свернуть" : "Подробнее"}
-</div>
-  )}
-</div>
-
-
-
-                                <div className="under-cont">
-                                    <div className="text-container project-markets">
-                                        <p>
-  Рынки НТИ:{" "}
-  {card.ntiMarkets?.length > 0
-    ? card.ntiMarkets.map((market) => market.displayName).join(", ")
-    : "Неизвестны"}
-</p>
-
-
-                                    </div>
-                                    <div className="text-container project-trl">
-                                        <p>TRL: {card.readinessLevel || "Неизвестен"}</p>
-                                    </div>
-                                    <div className="text-container project-flow">
-                                        <p>
-  Поток: {cardStream?.name || "Неизвестен"}: {cardStream?.startDate || "?"} - {cardStream?.endDate || "?"}
-</p>
-
-                                    </div>
-                                </div>
-                            </div>
-
-                            <button
-                                className="edit-button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    navigate(`/teamcard/${card.id}?userId=${card.userId}&edit=true`, {
-  state: {
-    userId: card.userId,
-    streamId: streamId,
-    from: globalThis.location.pathname
-  }
-});
-
-                                }}
-                            >
-                                Редактировать
-                            </button>
-                        </div>
-            );
-        });
-    };
-
-    const handleSearchChange = (e) => {
-        setSearchQuery(e.target.value);
-        setPage(0);
-    };
-
-    // Переключение отображения панели фильтров
-    const handleClick = () => {
-        setIsVisible(!isVisible);
-    };
-
-    // Обработчик применения фильтров
-    const applyFilters = () => {
-        const filters = [];
-
-        if (searchQuery?.trim()) {
-                filters.push({
-                    fieldName: "name",
-                    type: "LIKE",
-                    value: searchQuery.trim(),
-                });
-            }
-
-        // Поиск по name теперь на клиенте, не отправляем на бэкенд
-
-        if (selectedTrl.length > 0) {
-            filters.push({
-                fieldName: "readinessLevel",
-                type: "IN",
-                values: selectedTrl,
-            });
-        }
-
-        if (selectedNtiMarkets.length > 0) {
-            filters.push({
-                fieldName: "ntiMarkets.name",
-                type: "EQ",
-                values: selectedNtiMarkets,
-            });
-        }
-
-        if (selectedStreams.length > 0) {
-            filters.push({
-                fieldName: "streams.name",
-                type: "EQ",
-                values: selectedStreams,
-            });
-        }
-        if (selectedYears.length > 0) {
-            filters.push({
-                fieldName: "streams.year", // имя поля уточни при необходимости
-                type: "EQ",
-                values: selectedYears,
-            });
-        }
-        
-
-        console.log("Applying filters:", filters);
-        setCurrentFilters(filters);
-        setCards([]);     // сброс перед новым поиском/фильтром
-        setPage(0);
-        setIsVisible(false);
-
-        fetchCards(filters, searchParams);
-    };
-
-    // Обработчик сброса фильтров
-    const resetFilters = () => {
-        setCurrentFilters([]);
-        setSelectedTrl([]);
-        setSelectedNtiMarkets([]);
-        setSelectedStreams([]);
-        setSearchQuery("");
-        setPage(0);
-        setIsVisible(false);
-        setSelectedYears([]);
-
-    };
-    useEffect(() => {
-        if (restoredPage !== undefined && restoredPage !== null) {
-            setPage(restoredPage);
-        }
-    }, [restoredPage]);
-    
-    useEffect(() => {
-
-    if (isRestoring) return;
-
-    if (userRole && username && streamName) {
-        fetchCards(currentFilters, searchParams);
-    }
-
-}, [userRole, username, streamName, page, fetchCards, searchParams, currentFilters, isRestoring]);
-
-    useEffect(() => {
-    const handleVisibilityChange = () => {
-        if (document.visibilityState === 'visible' && userRole && username && streamName) {
-            fetchCards(currentFilters, searchParams);
-        }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    
-    return () => {
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-}, [userRole, username, streamName, fetchCards, searchParams, currentFilters]);
-    
-    useEffect(() => {
-    const savedState = sessionStorage.getItem("trackerPageState");
-    
-    if (!savedState) return;
-    
-    const parsed = JSON.parse(savedState);
-    
-    // Проверяем, что мы на правильной странице
-    if (page !== parsed.page) {
+    requestCards.then(async items => {
+      if (!active) return;
+      cardCache.current = { key: cacheKey, items };
+      const available = [...new Map(items.map(card => [card.id, card])).values()].filter(card => passive || !card.passive);
+      const streamPages = paginateTrackerTeams(available, streams, todayKey(), streamsPerPage, { mode: orderMode, streamId: selectedStream });
+      const pages = streamPages.length;
+      if (page >= pages) {
+        setParams(previous => {
+          const next = new URLSearchParams(previous);
+          next.set('page', String(pages - 1));
+          return next;
+        }, { replace: true });
         return;
+      }
+      const list = streamPages[page];
+      setCards(list);
+      setLoadedPage(page);
+      setTotalPages(pages);
+      setTotalElements(available.length);
+      setLoading(false);
+      // ponytail: a large stream stays on one page; read at most 18 histories in parallel
+      // until the team-list DTO exposes nextMeeting.
+      await loadNextMeetings(list, controller.signal, () => active,
+        dates => setNextDates(previous => ({ ...previous, ...dates })));
+    }).catch(error_ => { if (active) { setError(error_.message || 'Не удалось загрузить команды'); setLoading(false); } });
+    return () => { active = false; controller.abort(); };
+  }, [role, username, admin, page, filters, attempt, setParams, passive, selectedStream, streamName, catalogLoaded, streams, orderMode]);
+
+  useEffect(() => {
+    function refresh() { if (document.visibilityState === 'visible') setAttempt(value => value + 1); }
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, []);
+
+  useEffect(() => {
+    if (loading || loadedPage !== page) return;
+    const saved = readSession('trackerPageState');
+    if (saved.page !== page || (saved.path && saved.path !== location.pathname + location.search)) return;
+    const element = saved.cardId ? document.getElementById(`team-${saved.cardId}`) : null;
+    if (element) {
+      element.scrollIntoView?.({ block: 'center' });
+      sessionStorage.removeItem('trackerPageState');
     }
-    
-    if (cards.length === 0) return;
-    
-    const findAndScroll = () => {
-        if (parsed.cardId) {
-            const cardElement = document.querySelector(`[data-card-id="${parsed.cardId}"]`);
-            if (cardElement) {
-                cardElement.scrollIntoView({
-                    behavior: "auto",
-                    block: "center"
-                });
-                sessionStorage.removeItem("trackerPageState");
-                return true;
-            }
-        } else if (parsed.scrollY !== undefined) {
-            globalThis.scrollTo({
-                top: parsed.scrollY,
-                behavior: "auto"
-            });
-            sessionStorage.removeItem("trackerPageState");
-            return true;
-        }
-        return false;
-    };
-    
-    if (findAndScroll()) return;
-    
-    let attempts = 0;
-    const interval = setInterval(() => {
-        attempts++;
-        if (findAndScroll() || attempts > 30) {
-            clearInterval(interval);
-        }
-    }, 100);
-    
-    return () => clearInterval(interval);
-}, [cards, page]);
+  }, [loading, loadedPage, cards, page, location.pathname, location.search]);
 
-    // Сброс прокрутки при обычной навигации
-    useEffect(() => {
-        const savedState = sessionStorage.getItem("trackerPageState");
-        
-        // Если есть сохраненное состояние с cardId - это возврат из карточки
-        if (savedState) {
-            const parsed = JSON.parse(savedState);
-            if (parsed.cardId) {
-                return; // Не сбрасываем
-            }
-        }
-        
-        // Обычный переход - сбрасываем наверх
-        globalThis.scrollTo({
-            top: 0,
-            behavior: "auto"
-        });
-    }, []);
+  function update(name, value, multiple = false) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (multiple) {
+        const values = next.getAll(name);
+        next.delete(name);
+        (values.includes(value) ? values.filter(item => item !== value) : [...values, value]).forEach(item => next.append(name, item));
+      } else if (value) next.set(name, value); else next.delete(name);
+      if (name !== 'page') next.delete('page');
+      return next;
+    }, { replace: true });
+  }
 
-    return (
-        <div className="tracker-container">
-            <Header userRole={userRole}></Header>
-            <h1
-                className="Stream-title"
-                onClick={() => {
-                    const targetPath = (userRole === "ADMIN" || userRole === "SUPER_ADMIN")
-                        ? "/streams"
-                        : "/team-cards";
-                    navigate(targetPath);
-                }}
-                onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        const targetPath = (userRole === "ADMIN" || userRole === "SUPER_ADMIN")
-                            ? "/streams"
-                            : "/team-cards";
-                        navigate(targetPath);
-                    }
-                }}
-                tabIndex={0}
-                role="button"
-                aria-label="Вернуться на главную страницу"
-                style={{ cursor: "pointer" }}
-            >
-            </h1>
-            <div className="Stream-header-cont-cont">
-                {(userRole === "ADMIN" || userRole === "SUPER_ADMIN") && !showAllCards ? (
-                    <h1 className="Stream-title11">
-                        {streamName
-                            ? `${streamName}: сроки акселератора: ${formatDateToYMD(streamSDate)} - ${formatDateToYMD(streamEDate)}`
-                            : "Название потока не получено"}
-                    </h1>
-                ) : (
-                    <h1 className="Stream-title11">Все команды</h1>
-                )}
-            </div>
-            <div className="Stream-header-bottom-cont">
-                <div className="Stream-search-cont">
-                    {/* При клике открывается панель фильтров */}
-                    <button onClick={handleClick} className="Stream-settings-pic"></button>
-                    <div className="Stream-search-contcont">
-                        <button className="Stream-settings-pic2"></button>
-                        <input
-                            type="search"
-                            placeholder="Найти"
-                            className="Stream-search"
-                            value={searchQuery}
-                            onChange={handleSearchChange}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter")
-                                    applyFilters();
-                                if (e.key === "Escape") {
-                                    setSearchQuery("");
-                                    applyFilters();
-                                }
-                            }}
-                        />
-                    </div>
-                </div>
-                <div className="tracker-create-actions">
-                    <button
-                        className="Stream-butt"
-                        onClick={() => {
-                            navigate(`/teamcard/create`);
-                        }}>
-                        + Создать карточку
-                    </button>
-                    {trackerScopedView && (
-                        <TrackerInactiveSwitch
-                            checked={showInactiveStreams}
-                            onToggle={() => {
-                                setShowInactiveStreams((previous) => !previous);
-                                setPage(0);
-                            }}
-                        />
-                    )}
-                </div>
-            </div>
-            {isVisible && (
-                <div className="Teams-header-afterclick-cont">
-                    <div className="Teams-header-afterclick-left">
-                        <div className="Teams-header-afterclick-left-up">
-                            <button className="Teams-header-chose-butt">Поток
-                                [{selectedStreams.length}]
-                            </button>
-                            <button className="Teams-header-chose-butt">Рынок
-                                [{selectedNtiMarkets.length}]
-                            </button>
-                            <button className="Teams-header-chose-butt">
-                                TRL [{selectedTrl.length}]
-                            </button>
-                            <button className="Teams-header-chose-butt">Год [{selectedYears.length}]</button>
-                        </div>
-                        <div className="Teams-header-chosefrom-cont">
-                            <div className={`Teams-header-chosefrom-buttw ${showCheckboxesStream ? "Stream-checkboxes_remove-below-border-radius" : ""}`}>
-                                <div className="Teams-header-chosefrom-butt2"
-                                    onClick={() => setShowCheckboxesStream(!showCheckboxesStream)}
-                                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setShowCheckboxesStream(!showCheckboxesStream)}
-                                >
-                                    <div className="Teams-header-chosefrom-butt-cont">
-                                        <b className="Teams-header-chosefrom-butt-label">Поток</b>
-                                        <div className="Teams-header-chosefrom-butt-pic"></div>
-                                    </div>
-                                </div>
-                                {showCheckboxesStream && (
-                                    <div className="Stream-header-checkboxes">
-                                        {streams.map((stream) => (
-                                            <div key={stream.id}
-                                                className="Stream-header-checkbox">
-                                                <input
-                                                    type="checkbox"
-                                                    id={stream.id}
-                                                    checked={selectedStreams.includes(stream.name)}
-                                                    onChange={() => handleStreamChange(stream.name)}
-                                                />
-                                                <label className="Stream-header-checkbox-label"
-                                                    htmlFor={stream.id}>
-                                                    {stream.name}
-                                                </label>
-                                            </div>
-                                        ))}
+  function reset() {
+    setParams(selectedTracker ? { username: selectedTracker } : {}, { replace: true });
+  }
 
-                                    </div>
-                                )}
-                            </div>
+  function remember(card) {
+    try { sessionStorage.setItem('trackerPageState', JSON.stringify({ page, scrollY: window.scrollY, cardId: card.id, path: location.pathname + location.search, expanded })); } catch { /* Browser storage is optional. */ }
+  }
 
-                            <div className={`Teams-header-chosefrom-buttw ${showCheckboxes2 ? "Stream-checkboxes_remove-below-border-radius" : ""}`}>
-                                <div
-                                    className="Teams-header-chosefrom-butt2"
-                                    onClick={() => setShowCheckboxes2(!showCheckboxes2)}
-                                >
-                                    <div className="Teams-header-chosefrom-butt-cont">
-                                        <b className="Teams-header-chosefrom-butt-label">
-                                            Рынок
-                                        </b>
-                                        <div className="Teams-header-chosefrom-butt-pic"></div>
-                                    </div>
-                                </div>
-                                {showCheckboxes2 && (
-                                    <div className="Stream-header-checkboxes">
-                                        {ntiMarkets.map((market) => (
-                                            <div key={market.id}
-                                                className="Stream-header-checkbox">
-                                                <input
-                                                    type="checkbox"
-                                                    id={market.id}
-                                                    checked={selectedNtiMarkets.includes(market.name)}
-                                                    onChange={() => handleNtiMarketChange(market)} // Pass the entire market object
-                                                />
-                                                <label class="Stream-header-checkbox-label"
-                                                    htmlFor={market.id}>{market.displayName}</label>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
+  function toggleGroup(key) {
+    const next = { ...collapsed, [key]: !collapsed[key] };
+    setCollapsed(next);
+    try { sessionStorage.setItem('trackme.teamGroups.collapsed', JSON.stringify(next)); } catch { /* Browser storage is optional. */ }
+  }
 
-                            </div>
-                            <div className={`Teams-header-chosefrom-buttw ${showCheckboxes3 ? "Stream-checkboxes_remove-below-border-radius" : ""}`}>
-                                <div
-                                    className="Teams-header-chosefrom-butt2"
-                                    onClick={() => setShowCheckboxes3(!showCheckboxes3)}
-                                >
-                                    <div className="Teams-header-chosefrom-butt-cont">
-                                        <b className="Teams-header-chosefrom-butt-label">
-                                            TRL
-                                        </b>
-                                        <div className="Teams-header-chosefrom-butt-pic"></div>
-                                    </div>
-                                </div>
-                                {showCheckboxes3 && (
-                                    <div className="Stream-header-checkboxes">
-                                        {trlRanges.map((option) => (
-                                            <div key={option.id}
-                                                className="Stream-header-checkbox">
-                                                <input
-                                                    type="checkbox"
-                                                    id={option.id}
-                                                    value={option.label}
-                                                    checked={selectedTrl.includes(option.label)}
-                                                    onChange={() => handleTrlChange(option.label)}
-                                                />
-                                                <label class="Stream-header-checkbox-label"
-                                                    htmlFor={option.id}>{option.label}</label>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                            <div className={`Teams-header-chosefrom-buttw ${showCheckboxes ? "Stream-checkboxes_remove-below-border-radius" : ""}`}>
-                                <div
-                                    className="Teams-header-chosefrom-butt2"
-                                    onClick={() => setShowCheckboxes(!showCheckboxes)}
-                                >
-                                    <div class="Teams-header-chosefrom-butt-cont">
-                                        <b className="Teams-header-chosefrom-butt-label">
-                                            Год
-                                        </b>
-                                        <div className="Teams-header-chosefrom-butt-pic"></div>
-                                    </div>
-                                </div>
-                                {showCheckboxes && (
-                                    <div className="Stream-header-checkboxes">
-                                        {checkboxesData.map((checkbox, index) => (
-                                            <div
-                                                key={checkbox.id}
-                                                className={`Stream-header-checkbox ${index < 5 ? "first-row" : "second-row"}`}
-                                            >
-                                                <input
-                                                    type="checkbox"
-                                                    id={checkbox.id}
-                                                    checked={selectedYears.includes(parseInt(checkbox.label))}
-                                                    onChange={() => handleYearChange(parseInt(checkbox.label))}
-                                                />
-                                                <label className="Stream-header-checkbox-label" htmlFor={checkbox.id}>
-                                                    {checkbox.label}
-                                                </label>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-                    {(userRole === "ADMIN" || userRole === "SUPER_ADMIN") && !trackerScopedView &&
-                        (globalThis.location.pathname === "/all-team-cards" || globalThis.location.pathname.startsWith("/team-cards")) ? (
-                        <div className="switch-wrapper">
-                            <div className="tooltip-wrapper">
-                                <label className="ios-switch">
-                                    <input
-                                        type="checkbox"
-                                        checked={showMyTeamsOnly}
-                                        onChange={() => setShowMyTeamsOnly(prev => !prev)}
-                                    />
-                                    <span className="slider"></span>
-                                </label>
-                                <span className="tooltip-text">Показать карточки, где вы назначены трекером</span>
-                                <span className="slider-text"> Показать карточки, где вы назначены трекером </span>
-                            </div>
-                        </div>
-                    ) : null}
+  function toggleExpanded(key) {
+    setExpanded(previous => ({ ...previous, [key]: !previous[key] }));
+  }
 
+  function renderTeamCount() {
+    if (loading) return 'Загружаем команды…';
+    if (totalElements == null) return `На странице: ${cards.length}`;
+    return `Всего команд: ${totalElements}`;
+  }
 
+  function renderTeams() {
+    if (loading) return <output className="tm-admin-teams-empty">Загрузка команд…</output>;
+    if (error) return <div className="tm-admin-teams-empty" role="alert"><h2>Не получилось загрузить команды</h2><p>{error}</p>
+        <button className="tm-admin-teams-button tm-admin-teams-primary" type="button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>;
+    if (!cards.length) return <div className="tm-admin-teams-empty"><h2>{activeFilters ? 'Ничего не найдено' : 'Пока нет команд'}</h2><p>{activeFilters ? 'Измените условия поиска или сбросьте фильтры.' : 'Создайте команду, чтобы начать работу.'}</p></div>;
+    return <div className="tm-admin-team-groups">{groups.map(group => {
+          const shown = expanded[group.key] ? group.cards : group.cards.slice(0, 5);
+          const finished = group.stream.active === false || Boolean(group.stream.endDate && group.stream.endDate < todayKey());
+          return <section className="tm-admin-team-group" key={group.key}>
+            <h2><button type="button" aria-expanded={!collapsed[group.key]} aria-controls={`teams-${group.key}`} onClick={() => toggleGroup(group.key)}>
+              <span><strong>{group.stream.name || 'Без потока'}</strong><small>Команд на странице: {group.cards.length}
+                {group.stream.startDate && ` · ${shortDate(group.stream.startDate)} – ${shortDate(group.stream.endDate)}`}{finished && ' · Завершён'}</small></span>
+              <span aria-hidden="true">{collapsed[group.key] ? '+' : '−'}</span></button></h2>
+            {!collapsed[group.key] && <div id={`teams-${group.key}`}>
+              <table className="tm-admin-team-table" id={`teams-table-${group.key}`}><caption className="tm-admin-teams-sr">Команды потока {group.stream.name || 'Без потока'}</caption>
+                <thead><tr><th scope="col">Команда</th>{admin && <th scope="col">Трекер</th>}<th scope="col">Статус последней встречи</th><th scope="col">Оценка</th><th scope="col">Встречи</th><th className="tm-admin-team-next" scope="col">Следующая встреча</th><th scope="col"><span className="tm-admin-teams-sr">Действия</span></th></tr></thead>
+                <tbody>{shown.map(card => {
+                  const tracker = trackers.find(tracker => tracker.username === card.username);
+                  const state = { from: location.pathname + location.search + location.hash, returnState: location.state, page, returnCardId: card.id };
+                  const date = nextDates[card.id];
+                  const canEdit = !finished && (admin || (!card.passive && card.enabled !== false));
+                  const editParams = new URLSearchParams();
+                  if (card.userId) editParams.set('userId', card.userId);
+                  const editQuery = editParams.size ? '?' + editParams : '';
+                  return <tr key={card.id} id={`team-${card.id}`} data-card-id={card.id}>
+                    <th scope="row"><Link to={`/teamcard/${card.id}`} state={state} onClick={() => remember(card)}>{card.name}</Link></th>
+                    {admin && <td data-label="Трекер">{card.username ? <Link to={`/profile/${encodeURIComponent(card.username)}`}>{tracker?.fullName || card.username}</Link> : '—'}</td>}
+                    <td data-label="Статус последней встречи"><span className={`tm-admin-team-status tm-admin-team-status-${card.passive ? 'passive' : card.status}`}>{teamStatus(card)}</span></td>
+                    <td data-label="Оценка">{card.averageGrade == null || !Number.isFinite(Number(card.averageGrade)) ? '—' : Number(card.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td data-label="Встречи">{card.meetingsCompletedCount ?? '—'}{group.stream.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
+                    <td className="tm-admin-team-next" data-label="Следующая встреча">{nextMeetingLabel(date)}</td>
+                    <td className="tm-admin-team-actions">{canEdit && <Link to={`/teamcard/${card.id}/edit${editQuery}`} state={{ ...state, streamId: group.stream.id }} onClick={() => remember(card)} aria-label={`Редактировать команду ${card.name}`}>Редактировать</Link>}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+              {group.cards.length > 5 && <button className="tm-admin-teams-show-more" type="button" aria-expanded={Boolean(expanded[group.key])} aria-controls={`teams-table-${group.key}`} onClick={() => toggleExpanded(group.key)}>{expanded[group.key] ? 'Свернуть до 5 команд' : `Показать ещё ${group.cards.length - 5} команд`}</button>}
+            </div>}
+          </section>;
+        })}</div>;
+  }
 
-                    <div className="Teams-header-afterclick-right">
-                        <button onClick={resetFilters} className="Teams-header-chose-butt2">
-                            Сбросить
-                        </button>
-                        <button onClick={applyFilters} className="Teams-header-chose-butt">
-                            Применить
-                        </button>
-                    </div>
-                </div>
-            )}
-<div className="cards-wrapper">
-                {renderCardList()}
-            </div>
-
-            {filteredCards.length > 0 && (
-    <footer className="Stream-footer">
-        <div className="Stream-footer-butts">
-            <div className="Stream-footer-p-butt-1">
-                {page > 0 && (
-                    <button
-                        onClick={handleShowPrevious}
-                        className="Stream-footer-button-1"
-                    ></button>
-                )}
-            </div>
-            <div className="Stream-footer-p-butts">
-                {page > 0 && (
-                    <button
-                        onClick={handleShowPrevious}
-                        className="Stream-footer-button-2"
-                    ></button>
-                )}
-                <button className="Stream-footer-button-3"></button>
-                {page + 1 < totalPagesToUse && (
-                    <button
-                        onClick={handleShowMore}
-                        className="Stream-footer-button-4"
-                    ></button>
-                )}
-            </div>
-            <div className="Stream-footer-p-butt-5">
-                {page + 1 < totalPagesToUse && (
-                    <button
-                        onClick={handleShowMore}
-                        className="Stream-footer-button-5"
-                    ></button>
-                )}
-            </div>
-        </div>
-    </footer>
-)}
-
-        </div>
-    );
+  return <AppShell role={role}><div className="tm-admin-teams tm-pagination-start" ref={listStart}>
+    <div className="tm-admin-teams-heading"><div><h1>{teamHeading(selectedTracker, admin)}</h1>
+      <p>{renderTeamCount()}</p></div>
+      <Link className="tm-admin-teams-button tm-admin-teams-primary" to={selectedStream ? `/teamcard/create?streamId=${encodeURIComponent(selectedStream)}` : '/teamcard/create'} state={{ from: location.pathname + location.search + location.hash, returnState: location.state, page }}>Создать команду</Link></div>
+    <div className="tm-admin-teams-toolbar">
+      <label className="tm-admin-teams-search"><span className="tm-admin-teams-sr">Поиск команды</span><input type="search" placeholder="Поиск по команде" value={query} onChange={event => update('q', event.target.value)} /></label>
+      <label>Поток<SelectBox value={selectedStream} onChange={event => update('stream', event.target.value || 'all')}>
+        <option value="">Все потоки</option>{streams.map(stream => <option key={stream.id} value={stream.id} data-active={stream.active !== false && getStreamStatus(stream.startDate, stream.endDate).key === 'active' ? 'true' : undefined}>{stream.name}</option>)}
+      </SelectBox></label>
+      <label>Статус последней встречи<SelectBox value={status} onChange={event => update('status', event.target.value)}>
+        <option value="">Все статусы</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </SelectBox></label>
+      <details className="tm-admin-teams-filters"><summary>Фильтры</summary><div className="tm-admin-teams-filter-body">
+        {admin && <label>Трекер<SelectBox value={selectedTracker} onChange={event => update('username', event.target.value)}>
+          <option value="">Все трекеры</option>{selectedTracker && !trackers.some(tracker => tracker.username === selectedTracker) && <option value={selectedTracker}>{selectedTracker}</option>}
+          {trackers.map(tracker => <option key={tracker.username} value={tracker.username}>{tracker.fullName || tracker.username}</option>)}
+        </SelectBox></label>}
+        <fieldset><legend>Рынки НТИ</legend>{marketOptions.map(market => <label key={market.name}><input type="checkbox" checked={markets.includes(market.name)} onChange={() => update('market', market.name, true)} />{market.displayName || market.name}</label>)}</fieldset>
+        <fieldset><legend>TRL</legend>{['0-2', '3-5', '6-8', '9-10'].map(level => <label key={level}><input type="checkbox" checked={trls.includes(level)} onChange={() => update('trl', level, true)} />{level}</label>)}</fieldset>
+        <fieldset><legend>Год потока</legend>{yearOptions.map(year => <label key={year}><input type="checkbox" checked={years.includes(year)} onChange={() => update('year', year, true)} />{year}</label>)}</fieldset>
+        <button className="tm-admin-teams-button" type="button" onClick={reset}>Сбросить</button>
+      </div></details>
+    </div>
+    <div className="tm-admin-teams-switches">
+      <label><input type="checkbox" checked={completed} onChange={event => update('completed', event.target.checked ? '1' : '')} />Показывать завершённые потоки</label>
+      <label><input type="checkbox" checked={passive} onChange={event => update('passive', event.target.checked ? '1' : '')} />Показывать отчисленные команды</label>
+      {admin && !selectedTracker && <label><input type="checkbox" checked={mine} onChange={event => update('mine', event.target.checked ? '1' : '')} />Только где я трекер</label>}
+    </div>
+    {catalogError && <p className="tm-admin-teams-filter-error" role="alert">Не удалось загрузить фильтры <button type="button" onClick={() => setCatalogAttempt(value => value + 1)}>Повторить</button></p>}
+    {activeFilters && <div className="tm-admin-teams-chips">
+      {query && <button type="button" onClick={() => update('q', '')}>Поиск: {query} ×</button>}
+      {status && <button type="button" onClick={() => update('status', '')}>{statuses[status] || status} ×</button>}
+      {[...markets.map(value => ['market', value]), ...trls.map(value => ['trl', value]), ...years.map(value => ['year', value])].map(([key, value]) => <button key={key + value} type="button" onClick={() => update(key, value, true)}>{value} ×</button>)}
+      <button type="button" onClick={reset}>Сбросить фильтры</button>
+    </div>}
+    {renderTeams()}
+    {totalPages > 1 && !loading && !error && <nav className="tm-admin-teams-pagination" aria-label="Страницы команд">
+      <button className="tm-admin-teams-button" type="button" disabled={page === 0} onClick={() => update('page', String(page - 1))}>Назад</button>
+      <span>Страница {page + 1} из {totalPages}</span>
+      <button className="tm-admin-teams-button" type="button" disabled={page + 1 >= totalPages} onClick={() => update('page', String(page + 1))}>Далее</button>
+    </nav>}
+  </div></AppShell>;
 }
-
-export default TrackerPage;

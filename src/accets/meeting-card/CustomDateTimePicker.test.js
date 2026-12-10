@@ -68,7 +68,7 @@ describe('CustomDateTimePicker', () => {
       render(<CustomDateTimePicker disabled={true} />);
       const displayElement = screen.getByRole('button');
       expect(displayElement).toHaveClass('disabled');
-      expect(displayElement).toHaveAttribute('tabindex', '-1');
+      expect(displayElement).toBeDisabled();
     });
 
     test('имеет правильные ARIA атрибуты', () => {
@@ -98,7 +98,7 @@ describe('CustomDateTimePicker', () => {
       const displayElement = screen.getByRole('button');
       
       await act(async () => {
-        fireEvent.keyDown(displayElement, { key: 'Enter' });
+          fireEvent.click(displayElement);
       });
       
       expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();
@@ -110,7 +110,7 @@ describe('CustomDateTimePicker', () => {
       const displayElement = screen.getByRole('button');
       
       await act(async () => {
-        fireEvent.keyDown(displayElement, { key: ' ' });
+          fireEvent.click(displayElement);
       });
       
       expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();
@@ -276,6 +276,20 @@ describe('Выбор даты', () => {
 });
 
   // Тесты навигации по месяцам
+  test('browsing a month does not silently change the selected date when editing time', () => {
+    const onChange = jest.fn();
+    render(<CustomDateTimePicker value="2024-01-15T12:30" onChange={onChange} inline />);
+    fireEvent.click(screen.getByLabelText('Следующий месяц'));
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Минуты' }), { target: { value: '45' } });
+    expect(onChange).toHaveBeenLastCalledWith('2024-01-15T12:45');
+  });
+
+  test('inline scheduling disables dates whose week has reached the limit', () => {
+    render(<CustomDateTimePicker value="2024-01-15T12:30" inline isDateDisabled={date => date === '2024-01-20'} />);
+    expect(screen.getByRole('button', { name: /^20 / })).toHaveAttribute('aria-disabled', 'true');
+  });
+
   describe('Навигация по месяцам', () => {
     test('переходит на следующий месяц при наличии выбранной даты', async () => {
       render(<CustomDateTimePicker value="2024-01-15T12:00" />);
@@ -571,8 +585,7 @@ describe('Дополнительные тесты', () => {
       fireEvent.click(date16);
     });
     
-    // Компонент устанавливает время 14:00 вместо 14:30
-    expect(mockOnChange).toHaveBeenCalledWith('2024-01-16T14:00');
+    expect(mockOnChange).toHaveBeenCalledWith('2024-01-16T14:30');
   });
 
   test('использует время по умолчанию при отсутствии времени', async () => {

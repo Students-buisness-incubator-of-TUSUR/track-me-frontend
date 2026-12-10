@@ -1,17 +1,41 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { backendURLBackend } from "../../services/constants";
+import SelectBox from '../select-box/select-box';
+import { ChevronIcon } from '../app-shell/ControlIcons';
 
 const reports = [
-  { type: "low-grade", label: "Скачать список с низким рейтингом" },
-  { type: "missed-meetings", label: "Скачать список с пропущенными встречами" },
+  { type: "low-grade", label: "Низкий рейтинг" },
+  { type: "missed-meetings", label: "Пропущенные встречи" },
 ];
 
 export default function WeeklyTeamReports() {
   const [period, setPeriod] = useState("CURRENT");
   const [loadingReport, setLoadingReport] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menu = useRef(null);
+  const trigger = useRef(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const dismiss = event => {
+      if (event.type === 'keydown') {
+        if (event.key !== 'Escape') return;
+        trigger.current?.focus({ preventScroll: true });
+      } else if (menu.current?.contains(event.target)) return;
+      setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', dismiss);
+    };
+  }, [menuOpen]);
 
   async function downloadReport(type) {
+    setMenuOpen(false);
+    trigger.current?.focus({ preventScroll: true });
     setLoadingReport(type);
     setNotice(null);
 
@@ -60,23 +84,32 @@ export default function WeeklyTeamReports() {
 
   return (
     <section className="weekly-team-reports" aria-label="Еженедельные отчёты по командам">
+      <h2>Еженедельные сводки</h2>
+      <p>По всем доступным потокам, независимо от фильтров таблицы.</p>
       <div className="weekly-team-reports__controls">
         <label className="weekly-team-reports__period">
           <span>Период</span>
-          <select value={period} disabled={Boolean(loadingReport)} onChange={(event) => {
+          <SelectBox value={period} disabled={Boolean(loadingReport)} onChange={(event) => {
             setPeriod(event.target.value);
             setNotice(null);
           }}>
             <option value="CURRENT">Текущая неделя</option>
             <option value="PREVIOUS">Прошлая неделя</option>
-          </select>
+          </SelectBox>
         </label>
-        {reports.map(({ type, label }) => (
-          <button key={type} type="button" className="report-btn"
-            disabled={Boolean(loadingReport)} onClick={() => { void downloadReport(type); }}>
-            {label}
+        <div className="weekly-team-reports__download" ref={menu} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+        }}>
+          <button ref={trigger} type="button" className="report-btn" aria-expanded={menuOpen}
+            disabled={Boolean(loadingReport)} onClick={() => setMenuOpen(open => !open)}>
+            {loadingReport ? 'Скачиваем…' : 'Скачать сводку'}<ChevronIcon expanded={menuOpen} />
           </button>
-        ))}
+          {menuOpen && <fieldset className="weekly-team-reports__menu" aria-label="Тип сводки">
+            {reports.map(({ type, label }) => <button key={type} type="button" onClick={() => { void downloadReport(type); }}>
+              <span>{label}</span><span className="weekly-team-reports__format" aria-hidden="true">CSV</span>
+            </button>)}
+          </fieldset>}
+        </div>
       </div>
       {loadingReport && <output className="weekly-team-reports__notice">Формируем отчёт…</output>}
       {notice?.error && <p className="weekly-team-reports__notice weekly-team-reports__error" role="alert">{notice.text}</p>}

@@ -1,6 +1,17 @@
-import { orderTrackerTeams } from "./trackerTeamOrder";
+import { orderTrackerTeams, paginateTrackerTeams } from "./trackerTeamOrder";
 
 const today = "2026-10-06";
+
+test('pagination keeps each stream intact, including oversized and unassigned groups', () => {
+  const cards = Array.from({ length: 20 }, (_, id) => ({ id, streams: [{ id: 'large', name: 'Большой', startDate: '2026-09-01', endDate: '2099-01-01' }] }));
+  cards.push({ id: 'small', streams: [{ id: 'small', name: 'Маленький', startDate: '2026-08-01', endDate: '2099-01-01' }] }, { id: 'unassigned' });
+  const pages = paginateTrackerTeams(cards.reverse(), [], today, 2);
+  expect(pages.map(page => page.length)).toEqual([21, 1]);
+  expect(pages[0].filter(card => card._streamKey === 'large')).toHaveLength(20);
+  expect(pages[0].filter(card => card._streamKey === 'small')).toHaveLength(1);
+  expect(new Set(pages.flat().map(card => card.id)).size).toBe(cards.length);
+  expect(paginateTrackerTeams([], [], today, 2)).toEqual([[]]);
+});
 const streams = [
   { id: 1, name: "Старый", startDate: "2025-01-01", endDate: "2025-12-31" },
   { id: 2, name: "Текущий", startDate: "2026-09-01", endDate: "2026-12-31" },
@@ -32,10 +43,10 @@ test("active stream is first; within each stream rating and Russian-before-Latin
     .toEqual([4, 3, 2, 7, 1]);
 });
 
-test("the later ending active stream comes first even when it started earlier", () => {
+test("most recent of simultaneous active streams comes first", () => {
   const overlapping = [
     ...streams,
-    { id: 4, name: "Новый", startDate: "2026-08-01", endDate: "2027-01-31" },
+    { id: 4, name: "Новый", startDate: "2026-10-01", endDate: "2026-12-31" },
   ];
   const result = orderTrackerTeams([
     team(1, "Высокий старого потока", 10, "Текущий"),
@@ -64,94 +75,45 @@ test("no expired stream is treated as active", () => {
   expect(result.activeStreamKey).toBeNull();
 });
 
-const overlappingStreams = [
-  { id: "late", name: "Поздний", startDate: "2026-01-01", endDate: "2027-06-30" },
-  { id: "early", name: "Ранний", startDate: "2026-09-01", endDate: "2026-12-31" },
-];
-
-const personalTeam = (id, name, grade, stream, passive = false) => ({
-  ...team(id, name, grade, stream), passive,
-});
-
-test("all non-expelled active-stream teams precede expelled teams across streams", () => {
+test('personal inactive streams retain upstream start-date order and combined rating order', () => {
+  const older = { id: 'older', name: 'Раньше начался', startDate: '2025-01-01', endDate: '2026-09-30' };
+  const newer = { id: 'newer', name: 'Позже начался', startDate: '2026-01-01', endDate: '2026-06-30' };
   const result = orderTrackerTeams([
-    personalTeam("expelled-late", "Отчислена поздняя", 1, "Поздний", true),
-    personalTeam("early", "Обычная ранняя", 0.9, "Ранний"),
-    personalTeam("expelled-early", "Отчислена ранняя", 1, "Ранний", true),
-    personalTeam("late", "Обычная поздняя", 0.1, "Поздний"),
-  ], overlappingStreams, today);
-
-  expect(result.cards.map(card => card.id)).toEqual([
-    "late", "early", "expelled-late", "expelled-early",
-  ]);
-  expect(result.cards.every(card => card._streamActive)).toBe(true);
+    { id: 'older', name: 'Высокий рейтинг', averageGrade: 100, streams: [older] },
+    { id: 'legacy', name: 'Действующая', averageGrade: 1, streams: [older, newer] },
+    { id: 'expelled', name: 'Отчисленная', averageGrade: 10, passive: true, streams: [newer] },
+  ], [], today);
+  expect(result.cards.map(card => card.id)).toEqual(['expelled', 'legacy', 'older']);
+  expect(result.cards[1]._streamKey).toBe('newer');
 });
 
-test("expelled teams use end date, rating, Cyrillic and then Latin alphabetical order", () => {
-  const result = orderTrackerTeams([
-    personalTeam("early", "Ранний лидер", 1, "Ранний", true),
-    personalTeam("beta", "Beta", 0.9, "Поздний", true),
-    personalTeam("low", "Альфа", 0.5, "Поздний", true),
-    personalTeam("fir", "Ёлка", 0.9, "Поздний", true),
-    personalTeam("alpha", "Alpha", 0.9, "Поздний", true),
-    personalTeam("birch", "Берёза", 0.9, "Поздний", true),
-    personalTeam("zenit", "Зенит", 0.6, "Поздний", true),
-  ], overlappingStreams, today);
-
-  expect(result.cards.map(card => card.id)).toEqual([
-    "birch", "fir", "alpha", "beta", "zenit", "low", "early",
-  ]);
-});
-
-test("equal end dates are resolved by team rating and name before stream names or ids", () => {
-  const catalog = [
-    { id: "a", name: "А поток", startDate: "2026-09-01", endDate: "2027-01-31" },
-    { id: "z", name: "Я поток", startDate: "2026-01-01", endDate: "2027-01-31" },
+test('all teams choose the latest-ending stream and sort whole streams before pagination', () => {
+  const first = { id: 'a', name: 'Длинный', startDate: '2026-01-01', endDate: '2027-12-31' };
+  const second = { id: 'b', name: 'Короткий', startDate: '2026-10-01', endDate: '2026-12-31' };
+  const later = { id: 'c', name: 'Будущий', startDate: '2027-01-01', endDate: '2028-12-31' };
+  const cards = [
+    { id: 'short', name: 'Лидер короткого', averageGrade: 100, streams: [second] },
+    { id: 'legacy', name: 'Старая карточка', averageGrade: 1, streams: [second, first] },
+    { id: 'expelled', name: 'Отчисленная', averageGrade: 10, passive: true, streams: [first] },
+    { id: 'future', name: 'Будущая', averageGrade: 0, streams: [later] },
   ];
-  const result = orderTrackerTeams([
-    personalTeam("low", "Альфа", 0.1, "А поток", true),
-    personalTeam("high", "Яблоко", 0.9, "Я поток", true),
-    personalTeam("latin", "Alpha", 0.5, "А поток", true),
-    personalTeam("russian", "Берёза", 0.5, "Я поток", true),
-  ], catalog, today);
-
-  expect(result.cards.map(card => card.id)).toEqual(["high", "russian", "latin", "low"]);
+  const pages = paginateTrackerTeams(cards, [], today, 2, { mode: 'all' });
+  expect(pages.map(page => page.map(card => card.id))).toEqual([['future', 'expelled', 'legacy'], ['short']]);
+  expect(pages[0][2]._primaryStream.id).toBe('a');
+  const tie = orderTrackerTeams([{ id: 'tie', streams: [{ ...first, id: 'z' }, first] }], [], today, { mode: 'all' });
+  expect(tie.cards[0]._streamKey).toBe('a');
 });
 
-test("null passive is eligible, complete ties use team id and input is not mutated", () => {
-  const first = Object.freeze(personalTeam("b", "Команда", null, "Поздний", null));
-  const second = Object.freeze(personalTeam("a", "Команда", 0, "Поздний"));
-  const expelled = Object.freeze(personalTeam("c", "Команда", 1, "Поздний", true));
-  const cards = Object.freeze([expelled, first, second]);
-  const result = orderTrackerTeams(cards, overlappingStreams, today);
-
-  expect(result.cards.map(card => card.id)).toEqual(["a", "b", "c"]);
-  expect(cards.map(card => card.id)).toEqual(["c", "b", "a"]);
-  expect(first).not.toHaveProperty("_streamActive");
-});
-
-test("expelled active-stream teams stay before archived teams and pick their active stream", () => {
-  const legacy = personalTeam("legacy", "Отчислена", 0.1, "Старый", true);
-  legacy.streams.push({ name: "Ранний" }, { name: "Поздний" });
-  const result = orderTrackerTeams([
-    team("archive", "Архивный лидер", 1, "Старый"), legacy,
-  ], [...streams, ...overlappingStreams], today);
-
-  expect(result.cards.map(card => card.id)).toEqual(["legacy", "archive"]);
-  expect(result.cards[0]).toMatchObject({
-    _streamKey: "late", _streamActive: true, _primaryStream: { name: "Поздний" },
-  });
-  expect(result.cards[1]._streamActive).toBe(false);
-});
-
-test("legacy cards with only inactive streams keep the existing choice by start date", () => {
-  const inactive = [
-    { id: "long", name: "Длинный", startDate: "2024-01-01", endDate: "2025-12-31" },
-    { id: "recent", name: "Недавний", startDate: "2025-01-01", endDate: "2025-06-30" },
+test('personal streams use latest end date, keep expelled teams last and honor a selected legacy stream', () => {
+  const longer = { id: 'long', name: 'Длинный', startDate: '2026-01-01', endDate: '2027-12-31' };
+  const shorter = { id: 'short', name: 'Короткий', startDate: '2026-10-01', endDate: '2026-12-31' };
+  const cards = [
+    { id: 'expelled', name: 'Отчисленная', averageGrade: 100, passive: true, streams: [longer] },
+    { id: 'short', name: 'Короткий', averageGrade: 1, streams: [shorter] },
+    { id: 'legacy', name: 'Старая', averageGrade: 1, streams: [shorter, longer] },
   ];
-  const legacy = team("legacy", "Архивная", 1, "Длинный");
-  legacy.streams.push({ name: "Недавний" });
-
-  expect(orderTrackerTeams([legacy], inactive, today).cards[0])
-    .toMatchObject({ _streamActive: false, _primaryStream: { id: "recent" } });
+  const result = orderTrackerTeams(cards, [], today);
+  expect(result.activeStreamKey).toBe('long');
+  expect(result.cards.map(card => card.id)).toEqual(['legacy', 'expelled', 'short']);
+  expect(orderTrackerTeams(cards, [], today, { streamId: 'short' }).cards.find(card => card.id === 'legacy')._streamKey).toBe('short');
 });

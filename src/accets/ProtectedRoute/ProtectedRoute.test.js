@@ -1,17 +1,16 @@
-jest.mock('../../services/session-api', () => ({
-  readSessionStatus: jest.fn(async () => ({ serverTime: Date.now(), lastActivityAt: Date.now() })),
-  reportUserActivity: jest.fn(async () => ({})),
-}));
 import { render, screen, waitFor } from '@testing-library/react';
-import { act } from 'react'; // For act wrapping
 import { useDispatch, useSelector } from 'react-redux';
 import { Navigate } from 'react-router-dom';
 import ProtectedRoute from './ProtectedRoute';
 import LoginService from '../../services/login-service';
-import { setUser, clearUser } from '../../store/userSlice';
+import { setUser } from '../../store/userSlice';
 
 // Import jest-dom for toBeInTheDocument
 import '@testing-library/jest-dom';
+jest.mock('../../services/session-api', () => ({
+  readSessionStatus: jest.fn(async () => ({ serverTime: Date.now(), lastActivityAt: Date.now() })),
+  reportUserActivity: jest.fn(async () => ({})),
+}));
 
 // Mock dependencies
 jest.mock('react-redux', () => ({
@@ -56,17 +55,41 @@ describe('ProtectedRoute', () => {
     expect(screen.getByText('Loading...')).toBeInTheDocument();
   });
 
+  test.each(['TRACKER', 'ADMIN', 'SUPER_ADMIN'])('blocks %s data pages when the fresh account has no organization', async role => {
+    const user = { id: 1, roles: [role] };
+    useSelector.mockImplementation(selector => selector({ user: { user } }));
+    mockGetUserInfo.mockResolvedValue(user);
+    render(<ProtectedRoute>Protected data</ProtectedRoute>);
+    expect(await screen.findByRole('heading', { name: 'Организация не указана' })).toBeInTheDocument();
+    expect(screen.queryByText('Protected data')).not.toBeInTheDocument();
+  });
+
+  test('allows OVERLORD without an organization claim', async () => {
+    const user = { id: 1, roles: ['OVERLORD'] };
+    useSelector.mockImplementation(selector => selector({ user: { user } }));
+    mockGetUserInfo.mockResolvedValue(user);
+    render(<ProtectedRoute>Organizations</ProtectedRoute>);
+    expect(await screen.findByText('Organizations')).toBeInTheDocument();
+  });
+
+  test('never renders cached protected data after a failed account check', async () => {
+    const user = { id: 1, roles: ['ADMIN'], organizationId: 'org-1' };
+    useSelector.mockImplementation(selector => selector({ user: { user } }));
+    mockGetUserInfo.mockRejectedValue({ response: { status: 403 } });
+    render(<ProtectedRoute>Protected data</ProtectedRoute>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('организация заблокирована');
+    expect(screen.queryByText('Protected data')).not.toBeInTheDocument();
+  });
+
   test('renders children when user is authenticated', async () => {
     // Mock authenticated user
     useSelector.mockImplementation((selector) =>
       selector({ user: { user: { id: 1, name: 'Test User' } } })
     );
     // Mock successful getUserInfo
-    mockGetUserInfo.mockResolvedValue({ id: 1, name: 'Test User' });
+    mockGetUserInfo.mockResolvedValue({ id: 1, name: 'Test User', organizationId: 'org-1' });
 
-    await act(async () => {
-      render(<ProtectedRoute>Content</ProtectedRoute>);
-    });
+    render(<ProtectedRoute>Content</ProtectedRoute>);
 
     // Wait for auth check to complete
     await waitFor(() => {
@@ -78,7 +101,7 @@ describe('ProtectedRoute', () => {
   
 
   test('allows only the required role', async () => {
-    const tracker = { id: 1, roles: ['TRACKER'] };
+    const tracker = { id: 1, roles: ['TRACKER'], organizationId: 'org-1' };
     useSelector.mockImplementation((selector) => selector({ user: { user: tracker } }));
     mockGetUserInfo.mockResolvedValue(tracker);
 
@@ -90,7 +113,7 @@ describe('ProtectedRoute', () => {
   });
 
   test('redirects a user without the required role', async () => {
-    const admin = { id: 1, roles: ['ADMIN'] };
+    const admin = { id: 1, roles: ['ADMIN'], organizationId: 'org-1' };
     useSelector.mockImplementation((selector) => selector({ user: { user: admin } }));
     mockGetUserInfo.mockResolvedValue(admin);
 
@@ -98,7 +121,7 @@ describe('ProtectedRoute', () => {
 
     await waitFor(() => {
       expect(Navigate).toHaveBeenCalledWith(
-        expect.objectContaining({ to: '/after-login', replace: true }),
+        expect.objectContaining({ to: '/no-access', replace: true }),
         undefined
       );
     });
@@ -108,9 +131,7 @@ describe('ProtectedRoute', () => {
     const userInfo = { id: 1, name: 'Test User' };
     mockGetUserInfo.mockResolvedValue(userInfo);
 
-    await act(async () => {
-      render(<ProtectedRoute>Content</ProtectedRoute>);
-    });
+    render(<ProtectedRoute>Content</ProtectedRoute>);
 
     // Wait for auth check to complete
     await waitFor(() => {
@@ -126,9 +147,7 @@ describe('ProtectedRoute', () => {
   test('calls checkAuth only once on mount', async () => {
     mockGetUserInfo.mockResolvedValue({ id: 1, name: 'Test User' });
 
-    await act(async () => {
-      render(<ProtectedRoute>Content</ProtectedRoute>);
-    });
+    render(<ProtectedRoute>Content</ProtectedRoute>);
 
     // Wait for auth check to complete
     await waitFor(() => {
@@ -140,16 +159,14 @@ describe('ProtectedRoute', () => {
     const userInfo = { id: 1, name: 'Test User' };
     mockGetUserInfo.mockResolvedValue(userInfo);
 
-    const { rerender } = await act(async () =>
-      render(<ProtectedRoute>Content</ProtectedRoute>)
-    );
+    const { rerender } = render(<ProtectedRoute>Content</ProtectedRoute>);
 
     await waitFor(() => {
       expect(mockGetUserInfo).toHaveBeenCalledTimes(1);
     });
 
     // Rerender with same dependencies
-    await act(async () => rerender(<ProtectedRoute>Content</ProtectedRoute>));
+    rerender(<ProtectedRoute>Content</ProtectedRoute>);
 
     await waitFor(() => {
       expect(mockGetUserInfo).toHaveBeenCalledTimes(1); // Should not call again

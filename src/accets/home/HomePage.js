@@ -25,29 +25,31 @@ const HomePage = () => {
     };
 
     return (
-        <div className="home-container">
+        <main className="home-container">
+            <div className="home-content">
+                <div className="home-brand"><img src="/icons/trackme-mark.svg" width="28" height="32" alt="" />TrackMe</div>
             <div className="home-box">
                 {sessionExpired && (
                 <div className="session-expired">
                     Ваша сессия истекла. Пожалуйста, авторизируйтесь заново.
                 </div>
             )}
-                <h1 className="home-title">Добро пожаловать в TrackMe</h1>
-                <p className="home-description">Управляйте своими потоками и командами с
-                    легкостью.</p>
+                <h1 className="home-title">Вход в TrackMe</h1>
                 <div className="home-provider-buttons">
-                    <button className="home-provider-button" onClick={handleGoogleLogin}>
-                        <img src="/icons/google-logo.svg" alt="Google"/>
-                    </button>
                     <button className="home-provider-button" onClick={handleYandexLogin}>
-                        <img src="/icons/yandex-logo-rus.svg" alt="Yandex"/>
+                        <img src="/icons/yandex-logo-rus.svg" alt="Yandex"/>Войти через Яндекс
+                    </button>
+                    <button className="home-provider-button" onClick={handleGoogleLogin}>
+                        <img src="/icons/google-logo.svg" alt="Google"/>Войти через Google
                     </button>
                 </div>
+                <div className="home-divider">или по имени пользователя</div>
                 <button className="home-sso-button" onClick={handleSSOLogin}>
-                    Войти через SSO
+                    Войти по имени пользователя
                 </button>
             </div>
-        </div>
+            </div>
+        </main>
     );
 };
 

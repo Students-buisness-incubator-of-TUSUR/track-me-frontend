@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { ChevronIcon } from '../app-shell/ControlIcons';
 // import './create-stream-page.css';
 import './CustomSelect.css';
 
@@ -41,13 +42,24 @@ const CustomSelect = ({
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    const element = selectRef.current;
+    const handleEscape = event => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setIsOpen(false);
+      element?.querySelector('button')?.focus();
+    };
+    element.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      element.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   return (
     <div className="custom-select_select-cont" ref={selectRef}>
       {!showCustomInput ? (
-        <div
+        <button type="button"
           className={ `custom-select_select ${isOpen ? 'custom-select_remove-above-border-radius' : '' }` }
           onClick={toggleDropdown}
           onKeyDown={(e) => {
@@ -57,14 +69,15 @@ const CustomSelect = ({
             }
           }}
           tabIndex={0}
-          role="button"
           aria-label="Выбрать количество встреч"
+          aria-expanded={isOpen}
+          aria-haspopup="listbox"
         >
           <span>
             {value === '' ? 'Выберите количество' : value === 'custom' ? 'Свое значение' : value}
           </span>
-          <div className="custom-select_select-arrow"></div>
-        </div>
+          <ChevronIcon expanded={isOpen} />
+        </button>
       ) : (
         <input
           type="number"
@@ -75,10 +88,11 @@ const CustomSelect = ({
           max="100"
           autoFocus
           placeholder="Введите число"
+          aria-label="Своё количество встреч"
         />
       )}
       {isOpen && !showCustomInput && (
-        <div className="custom-select_select-dropdown">
+        <div className="custom-select_select-dropdown" role="listbox" aria-label="Количество встреч">
           <div
   className="custom-select_select-option"
   onClick={() => handleOptionClick('')}

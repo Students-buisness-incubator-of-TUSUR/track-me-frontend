@@ -1,4 +1,4 @@
-.yandex-registration{--rp:#8338ff;--ink:#242126;--muted:#7d7489;--border:#d2c6de;--paper:#fbf7f7;box-sizing:border-box;min-height:100vh;padding:64px 24px 76px;background:#f5f1fb;color:var(--ink);font:14px/1.5 Montserrat,Arial,sans-serif}
+.yandex-registration{--rp:#8338eb;--ink:#242126;--muted:#7d7489;--border:#c9c1d6;--paper:#fff;box-sizing:border-box;min-height:100vh;padding:64px 24px 76px;background:#f4f1fa;color:var(--ink);font:14px/1.5 Montserrat,Arial,sans-serif}
 .yandex-registration *,.yandex-registration *::before,.yandex-registration *::after{box-sizing:border-box}
 .yandex-registration :is(button,input,select){font:inherit}.yandex-registration button{cursor:pointer}
 .yandex-registration .registration-brand{display:flex;justify-content:center;align-items:center;gap:10px;width:fit-content;margin:0 auto 32px;text-decoration:none;color:var(--ink);font-size:22px;font-weight:750;line-height:32px}.yandex-registration .registration-brand svg{width:30px;height:32px;stroke:var(--rp);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}

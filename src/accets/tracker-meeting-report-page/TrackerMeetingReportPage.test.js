@@ -1,6 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import "@testing-library/jest-dom";
 import TrackerMeetingReportPage from "./TrackerMeetingReportPage";
 import {
@@ -20,6 +20,11 @@ jest.mock("../../services/util", () => ({
 }));
 
 jest.mock("../header/header", () => () => <header>Header</header>);
+
+function ReturnLocation() {
+  const { pathname, search, hash } = useLocation();
+  return <output>Вернулись: {pathname}{search}{hash}</output>;
+}
 
 describe("TrackerMeetingReportPage", () => {
   const report = {
@@ -56,6 +61,19 @@ describe("TrackerMeetingReportPage", () => {
       </MemoryRouter>
     );
   }
+
+  test.each([
+    [null, '/my-meetings'],
+    [{ from: '/team-cards?stream=active#teams' }, '/team-cards?stream=active#teams'],
+  ])('Back restores a safe explicit source or the tracker fallback', async (state, target) => {
+    render(<MemoryRouter initialEntries={[{ pathname: '/tracker-report', state }]}><Routes>
+      <Route path="/tracker-report" element={<TrackerMeetingReportPage />} />
+      <Route path="*" element={<ReturnLocation />} />
+    </Routes></MemoryRouter>);
+    await screen.findByText('Команда А');
+    fireEvent.click(screen.getByText('← Назад'));
+    expect(await screen.findByText(`Вернулись: ${target}`)).toBeInTheDocument();
+  });
 
   test("uses the tracker-scoped endpoint and renders no tracker filter or column", async () => {
     renderPage();

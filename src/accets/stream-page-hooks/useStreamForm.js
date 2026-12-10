@@ -347,6 +347,25 @@ const deleteStream = async () => {
     }
   }
 
+  async function saveStream(requestData, isEditMode) {
+    const savedId = isEditMode ? streamId : savedStreamRef.current?.id;
+    const url = savedId != null
+      ? `${backendHost}/api/v1/admin/stream/${savedId}`
+      : `${backendHost}/api/v1/admin/stream`;
+    const method = savedId != null ? 'PATCH' : 'POST';
+
+    const response = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...getCsrfConfigForFetch() },
+      credentials: 'include',
+      body: JSON.stringify(requestData),
+    });
+    if (!response.ok) throw new Error('Network error');
+    const streamResult = await response.json();
+    savedStreamRef.current = { ...streamResult, id: savedId ?? streamResult.id };
+    return streamResult;
+  }
+
   const handleSubmit = async (isEditMode = false) => {
   if (savingRef.current) return;
   setError('');
@@ -369,22 +388,7 @@ const requestData = {
 };
 
   try {
-    const savedId = isEditMode ? streamId : savedStreamRef.current?.id;
-    const url = savedId != null
-      ? `${backendHost}/api/v1/admin/stream/${savedId}`
-      : `${backendHost}/api/v1/admin/stream`;
-    const method = savedId != null ? 'PATCH' : 'POST';
-
-    const response = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json', ...getCsrfConfigForFetch() },
-      credentials: 'include',
-      body: JSON.stringify(requestData),
-    });
-    if (!response.ok) throw new Error('Network error');
-    const streamResult = await response.json();
-    savedStreamRef.current = { ...streamResult, id: savedId ?? streamResult.id };
-
+    const streamResult = await saveStream(requestData, isEditMode);
     await uploadStreamCover(isEditMode, streamResult);
 
     alert(isEditMode ? 'Поток успешно обновлен!' : 'Поток успешно создан!');

@@ -42,7 +42,7 @@ const isBetweenTrackingStages = (date, stages) => {
     && !stages.some(stage => stage.startDate <= day && day <= stage.endDate);
 };
 
-export const validateMeetingWeekLimit = (allMeetings, newMeetingDate, isNewMeeting = false, trackingStages) => {
+export const validateMeetingWeekLimit = (allMeetings, newMeetingDate, isNewMeeting, trackingStages) => {
   if (!newMeetingDate) {
     return {
       isValid: false,

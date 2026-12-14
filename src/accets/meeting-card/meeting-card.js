@@ -341,7 +341,7 @@ export default function MeetingCard() {
     }
     if (!validate(completion)) return;
     if (isNew) {
-      const validation = validateMeetingWeekLimit(meetings, meeting.startDate, true);
+      const validation = validateMeetingWeekLimit(meetings, meeting.startDate, true, team?.streams?.[0]?.trackingStages);
       if (!validation.isValid) {
         setError(validation.errorMessage);
         return;
@@ -571,7 +571,7 @@ export default function MeetingCard() {
     return loading ? 'Загружаем данные' : _getVariant1();
   }
   function _renderContent10() {
-    return !loading && !loadError && team?.streams?.[0]?.meetingsCount ? ` · встреча ${meeting.number} из ${team.streams[0].meetingsCount}` : '';
+    return !loading && !loadError && meeting.number ? ` · встреча ${meeting.number}` : '';
   }
   function _renderContent11() {
     return !closed && isWebUrl(roomLink) && today && <a className="tm-button tm-button-secondary" href={roomLink} target="_blank" rel="noreferrer">Подключиться</a>;

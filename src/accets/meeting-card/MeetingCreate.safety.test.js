@@ -55,13 +55,42 @@ test('an administrator can plan for an expelled team but a tracker cannot', asyn
   expect(screen.getByRole('button', { name: 'Дождитесь загрузки данных' })).toBeDisabled();
 });
 
-test('checks every meeting page before enforcing the stream limit', async () => {
+test('uses all pages to assign the next number and allows creation beyond the plan', async () => {
   const request = jest.spyOn(global, 'fetch')
     .mockResolvedValueOnce(response({ content: [{ number: '1' }], page: { totalPages: 2 } }))
-    .mockResolvedValueOnce(response({ content: [{ number: '2' }], page: { totalPages: 2 } }));
+    .mockResolvedValueOnce(response({ content: [{ number: '2' }], page: { totalPages: 2 } }))
+    .mockResolvedValueOnce(response({ id: 'new' }));
   render(<MeetingCreate teamId="team" team={{ ...team, streams: [{ ...team.streams[0], meetingsCount: 2 }] }} onClose={jest.fn()} />);
-  expect(await screen.findByRole('button', { name: 'Лимит встреч исчерпан' })).toBeDisabled();
+  expect(await screen.findByRole('dialog', { name: 'Запланировать встречу 3' })).toBeInTheDocument();
   expect(new URL(String(request.mock.calls[1][0])).searchParams.get('page')).toBe('1');
+  fireEvent.click(screen.getByRole('button', { name: 'Создать' }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  expect(JSON.parse(request.mock.calls[2][1].body).number).toBe('3');
+});
+
+test.each([
+  ['2099-11-18', true],
+  ['2099-11-24', false],
+])('applies the weekly limit only outside the break on %s', async (day, canCreate) => {
+  const existing = [1, 2].map(number => ({ number: String(number), startDate: `${day}T10:00` }));
+  const request = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce(response({ content: existing }))
+    .mockResolvedValueOnce(response({ id: 'new' }));
+  const trackingStages = [
+    { startDate: '2099-11-01', endDate: '2099-11-14' },
+    { startDate: '2099-11-22', endDate: '2099-12-01' },
+  ];
+  render(<MeetingCreate teamId="team" team={{ ...team, streams: [{ ...team.streams[0], trackingStages }] }} onClose={jest.fn()} />);
+
+  const create = await screen.findByRole('button', { name: 'Создать' });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Дата встречи' }), { target: { value: `${day}T12:00` } });
+  fireEvent.click(create);
+  if (canCreate) {
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  } else {
+    expect(await screen.findByRole('alert')).toHaveTextContent('на этой неделе уже 2 встречи');
+    expect(request).toHaveBeenCalledTimes(1);
+  }
 });
 
 test('does not submit a past date and prevents duplicate creation while saving', async () => {

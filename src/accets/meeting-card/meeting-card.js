@@ -4,10 +4,13 @@ import { teamEntryState, teamReturnTarget } from '../../utils/team-navigation';
 import RouteLeaveGuard from '../app-shell/RouteLeaveGuard';
 import { useSelector } from 'react-redux';
 import { getPrimaryRole } from '../../utils/user-role';
+import { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
+import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
-import { getBackendUri } from '../../utils/runtime-env';
+import { backendURLBackend, backendURLMeeting } from '../../services/constants';
 import { toLocalDateTimeInput, validateMeetingWeekLimit } from '../../utils/date-utils';
 import AppShell from '../app-shell/AppShell';
+import { StatusLabel } from '../app-shell/TrackerIcon';
 import Dialog from '../app-shell/Dialog';
 import './meeting-card.css';
 import { readAllPages } from '../../services/read-all-pages';
@@ -67,9 +70,8 @@ function reportPayload(meeting, completion, reason) {
   return payload;
 }
 export default function MeetingCard() {
-  const base = getBackendUri()?.trim() || window.location.origin;
-  const meetingHost = `${base}/meeting`;
-  const backendHost = `${base}/backend`;
+  const meetingHost = backendURLMeeting;
+  const backendHost = backendURLBackend;
   const {
     meetingId
   } = useParams();
@@ -85,7 +87,7 @@ export default function MeetingCard() {
   const reduxUser = useSelector(state => {
     return state.user?.user;
   });
-  const role = reduxUser ? getPrimaryRole(reduxUser.roles) : savedRole();
+  const role = useWorkspaceRole(reduxUser ? getPrimaryRole(reduxUser.roles) : savedRole());
   function _getVariant() {
     return role === 'TRACKER' ? '/my-meetings' : '/all-team-cards';
   }
@@ -562,7 +564,7 @@ export default function MeetingCard() {
       return correctingClosedReport ? 'completed' : _getVariant9();
     }
   function _renderContent0() {
-    return !loading && !loadError && <span className={`tm-meeting-badge tm-meeting-badge-${missed ? 'missed' : _getVariant0()}`}>{badge}</span>;
+    return !loading && !loadError && <StatusLabel status={missed ? 'NOT_HAPPENED' : correctingClosedReport ? 'COMPLETED' : closed ? 'CLOSED' : started ? 'WAITING_REPORT' : 'SCHEDULED'} className={`tm-meeting-badge tm-meeting-badge-${missed ? 'missed' : _getVariant0()}`}>{badge}</StatusLabel>;
   }
   function _getVariant1() {
       return loadError ? '' : dateLabel;
@@ -631,7 +633,7 @@ export default function MeetingCard() {
             }} onChange={() => {
               return change('teamStatus', value);
             }} />
-                  <span><strong>{label}</strong><small>{hint}</small></span></label>;
+                  <span><strong><StatusLabel status={value}>{label}</StatusLabel></strong><small>{hint}</small></span></label>;
         })}
               </fieldset>
               {_renderContent22()}
@@ -800,7 +802,7 @@ export default function MeetingCard() {
                 function _renderContent42() {
                   return item.status === 'COMPLETED_AS_NOT_HAPPENED' ? 'Не состоялась' : statuses[item.teamStatus]?.[0] || _getVariant15();
                 }
-                return <Link key={item.id} aria-current={item.id === meetingId ? 'page' : undefined} to={`/meeting/${item.id}?teamId=${encodeURIComponent(teamId)}`} state={location.state}>В{item.number} · {_renderContent42()}</Link>;
+                return <Link key={item.id} aria-current={item.id === meetingId ? 'page' : undefined} to={`/meeting/${item.id}?teamId=${encodeURIComponent(teamId)}`} state={location.state}>В{item.number} · <StatusLabel status={['COMPLETED_AS_NOT_HAPPENED', 'NOT_HAPPENED'].includes(item.status) ? item.status : item.teamStatus || item.status}>{_renderContent42()}</StatusLabel></Link>;
               })}</div>
             {_renderContent43()}
             {_renderContent44()}

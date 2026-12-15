@@ -1,9 +1,12 @@
 import SelectBox from '../select-box/select-box';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import OrganizationWorkspaceContext from '../organizations/OrganizationWorkspaceContext';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useTeamEntryState } from '../../utils/team-navigation';
 import AppShell from '../app-shell/AppShell';
+import { StatusLabel } from '../app-shell/TrackerIcon';
 import { fetchStreams, fetchTeams } from '../../services/requests';
+import { withTrackerNames } from '../../services/team-tracker-names';
 import { backendURLBackend } from '../../services/constants';
 import { getStreamStatus } from '../stream-page/stream-status';
 import StreamPlaceholder from '../stream-page/Заглушка для потока в TrackMe.png';
@@ -91,6 +94,7 @@ function StreamCard({ stream, summary }) {
 }
 
 export default function AdminStreamsPage({ role = 'ADMIN' }) {
+  const workspace = useContext(OrganizationWorkspaceContext);
   const teamNavigation = useTeamEntryState();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState({ streams: [], teams: null });
@@ -155,7 +159,7 @@ export default function AdminStreamsPage({ role = 'ADMIN' }) {
 
   return <AppShell role={role}>
     <div className="tm-page-heading"><div><h1>Потоки</h1></div>
-      <Link className="tm-button tm-button-primary" to="/create-stream" state={teamNavigation}><span aria-hidden="true">＋</span> Создать поток</Link></div>
+      {workspace ? <button className="tm-button tm-button-primary" type="button" disabled>Создать поток</button> : <Link className="tm-button tm-button-primary" to="/create-stream" state={teamNavigation}><span aria-hidden="true">＋</span> Создать поток</Link>}</div>
     <div className="tm-stream-list-filters"><label><span className="tm-sr-only">Поиск по потоку</span><input type="search" placeholder="Поиск" value={params.get('q') || ''} onChange={event => updateFilter('q', event.target.value)} /></label>
       <details><summary>Фильтры потоков</summary><div className="tm-stream-filter-panel">
         <fieldset><legend>Год потока</legend>{years.map(year => <label key={year}><input type="checkbox" checked={params.getAll('year').includes(year)} onChange={() => updateFilter('year', year, true)} />{year}</label>)}</fieldset>
@@ -189,7 +193,10 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
     setQuery('');
     setTracker('');
     setStatus('');
-    loadAdminStreams().then(result => { if (active) setData(result); })
+    loadAdminStreams().then(async result => {
+      const teams = result.teams ? await withTrackerNames(result.teams) : null;
+      if (active) setData({ ...result, teams });
+    })
       .catch(() => { if (active) setError(true); });
     return () => { active = false; };
   }, [streamId, attempt]);
@@ -211,18 +218,22 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
     if (!teams.length) return <div className="tm-empty-state"><h2>В потоке пока нет команд</h2><p>{streamIsFinished(stream) ? 'Этот поток завершён.' : 'Добавьте команду, чтобы начать работу с потоком.'}</p></div>;
     return <>
             <div className="tm-stream-team-filters"><label><span className="tm-sr-only">Поиск по команде</span><input type="search" placeholder="Поиск по команде" value={query} onChange={event => { setQuery(event.target.value); setVisible(5); }} /></label>
-              <label><span className="tm-sr-only">Трекер</span><SelectBox value={tracker} onChange={event => { setTracker(event.target.value); setVisible(5); }}><option value="">Трекер: все</option>{trackers.map(name => <option key={name}>{name}</option>)}</SelectBox></label>
+              <label><span className="tm-sr-only">Трекер</span><SelectBox value={tracker} onChange={event => { setTracker(event.target.value); setVisible(5); }}><option value="">Трекер: все</option>{trackers.map(name => <option key={name} value={name}>{teams.find(team => team.username === name)?.trackerFullName || 'Имя не указано'}</option>)}</SelectBox></label>
               <label><span className="tm-sr-only">Статус последней встречи</span><SelectBox value={status} onChange={event => { setStatus(event.target.value); setVisible(5); }}><option value="">Статус последней встречи: все</option>{Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</SelectBox></label>
             </div>
             <section className="tm-panel"><h2>Все команды <span className="tm-stream-count">{filtered.length}</span></h2>
               {!filtered.length ? <p>Ничего не найдено. Измените условия поиска.</p> : <table className="tm-stream-table"><thead><tr><th scope="col">Команда</th><th scope="col">Трекер</th><th scope="col">Статус последней встречи</th><th scope="col">Оценка</th><th scope="col">Встречи</th></tr></thead>
                 <tbody>{filtered.slice(0, visible).map(team => <tr key={team.id}>
-                  <th scope="row"><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link></th><td data-label="Трекер">{team.trackerFullName || team.username || 'Не назначен'}</td>
-                  <td data-label="Статус последней встречи">{team.passive ? 'Отчислена' : statusLabels[team.status] || 'Нет статуса'}</td>
+                  <th scope="row"><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link></th><td data-label="Трекер">{team.username ? team.trackerFullName || 'Имя не указано' : 'Не назначен'}</td>
+                  <td data-label="Статус последней встречи"><StatusLabel status={team.passive ? 'PASSIVE' : team.status}>{team.passive ? 'Отчислена' : statusLabels[team.status] || 'Нет статуса'}</StatusLabel></td>
                   <td data-label="Оценка">{team.averageGrade == null ? '—' : Number(team.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   <td data-label="Встречи">{team.meetingsCompletedCount ?? '—'}{stream.meetingsCount ? ` из ${stream.meetingsCount}` : ''}</td>
                 </tr>)}</tbody></table>}
-              {filtered.length > visible && <button type="button" className="tm-stream-show-more" onClick={() => setVisible(value => value + 5)}>Показать ещё {Math.min(5, filtered.length - visible)} команд</button>}
+              {filtered.length > 5 && <div className="tm-stream-team-list-actions">
+                {filtered.length > visible && <><button type="button" className="tm-stream-show-more" onClick={() => setVisible(value => value + 5)}>Показать ещё {Math.min(5, filtered.length - visible)} команд</button>
+                  <button type="button" className="tm-stream-show-more" onClick={() => setVisible(filtered.length)}>Показать все {filtered.length} команд</button></>}
+                {visible > 5 && <button type="button" className="tm-stream-show-more" onClick={() => setVisible(5)}>Свернуть</button>}
+              </div>}
             </section>
           </>;
   }

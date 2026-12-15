@@ -1,6 +1,6 @@
 import SelectBox from '../select-box/select-box';
 import { ChevronIcon } from '../app-shell/ControlIcons';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { teamReturnTarget } from '../../utils/team-navigation';
 import AppShell from '../app-shell/AppShell';
@@ -8,6 +8,8 @@ import { fetchStreams, fetchTrackers, fetchUserInfo } from '../../services/reque
 import { backendURLBackend } from '../../services/constants';
 import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
 import { getPrimaryRole } from '../../utils/user-role';
+import OrganizationWorkspaceContext, { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
+import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 import './team-card-create.css';
 import { readAllPages as loadPages } from '../../services/read-all-pages';
 const trlLevels = ['0-2', '3-5', '6-8', '9-10'];
@@ -73,7 +75,8 @@ export default function TeamCard({
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const role = getPrimaryRole(currentUser?.roles);
+  const workspace = useContext(OrganizationWorkspaceContext);
+  const role = useWorkspaceRole(getPrimaryRole(currentUser?.roles));
   const admin = ['ADMIN', 'SUPER_ADMIN'].includes(role);
   const selectedStream = streams.find(stream => {
     return String(stream.id) === form.streamId;
@@ -157,7 +160,7 @@ export default function TeamCard({
         const userResponse = await fetchUserInfo({});
         if (!userResponse.ok) throw new Error('Не удалось получить данные пользователя');
         const user = await userResponse.json();
-        const userRole = getPrimaryRole(user.roles);
+        const userRole = workspace && getPrimaryRole(user.roles) === 'OVERLORD' ? 'SUPER_ADMIN' : getPrimaryRole(user.roles);
         if (!['TRACKER', 'ADMIN', 'SUPER_ADMIN'].includes(userRole)) throw new Error('Нет доступа к созданию команды');
         if (request === generation.current) setCurrentUser(user);
         const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(userRole);
@@ -208,7 +211,7 @@ export default function TeamCard({
     return () => {
       generation.current += 1;
     };
-  }, [initialStreamId, attempt]);
+  }, [initialStreamId, attempt, workspace]);
   function change(event) {
     const {
       name,

@@ -1,4 +1,6 @@
 import { getPrimaryRole } from '../../utils/user-role';
+import { StatusLabel } from '../app-shell/TrackerIcon';
+import { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { returnTarget, useTeamEntryState } from '../../utils/team-navigation';
@@ -97,7 +99,7 @@ export default function MeetingReportPage({
   const [trackerSearchQuery, setTrackerSearchQuery] = useState("");
   const [sortConfig, setSortConfig] = useState(initialMeetingReportSort);
   const user = useGetUserInfo();
-  const userRole = getPrimaryRole(user?.roles);
+  const userRole = useWorkspaceRole(getPrimaryRole(user?.roles));
   const updateFilter = (key, value) => {
     setFilters(prev => {
       return {
@@ -313,7 +315,7 @@ export default function MeetingReportPage({
           <td data-label="Трекер">{_renderContent3()}</td>
           <td data-label="Выполнение задач / инфо по команде" className="mrep-text-wrap">{_renderContent4()}</td>
           <td data-label="Задачи к следующей встрече" className="mrep-text-wrap">{_renderContent5()}</td>
-          <td data-label="Статус встречи" className="mrep-cell-right"><span className={`mrep-status ${statusCellClass}`}>{displayStatus}</span></td>
+          <td data-label="Статус встречи" className="mrep-cell-right"><StatusLabel status={['SCHEDULED', 'COMPLETED_AS_NOT_HAPPENED', 'NOT_HAPPENED'].includes(item.status) ? item.status : item.teamStatus} className={`mrep-status ${statusCellClass}`}>{displayStatus}</StatusLabel></td>
         </tr>;
     });
   };

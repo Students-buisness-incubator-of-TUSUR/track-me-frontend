@@ -1,0 +1,2 @@
+.tm-status-label { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; vertical-align: middle; }
+.tm-status-label > .tm-tracker-icon { flex: none; width: 16px; height: 16px; }

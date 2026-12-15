@@ -4,6 +4,8 @@ import '@testing-library/jest-dom';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import ConnectedOrganizations from './ConnectedOrganizations';
 import * as api from '../../services/organizations';
+import { loadRegistrationRequests } from '../../services/registration-requests';
+jest.mock('../../services/registration-requests', () => ({ loadRegistrationRequests: jest.fn(async () => []), resolveRegistrationRequest: jest.fn() }));
 jest.mock('../../services/organizations');
 jest.mock('react-redux', () => ({ useSelector: selector => selector({ user: { user: { username: 'owner' } } }) }));
 jest.mock('../app-shell/AppShell', () => ({ children }) => <main>{children}</main>);
@@ -13,6 +15,7 @@ function mount(path = '/organizations') {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  loadRegistrationRequests.mockResolvedValue([]);
   api.listOrganizations.mockResolvedValue([organization]);
   api.getOrganization.mockResolvedValue(organization);
   api.listOrganizationUsers.mockResolvedValue([]);
@@ -65,6 +68,9 @@ test('detail membership is scoped and only the server-supported promotion is off
   expect(screen.queryByRole('button', { name: 'Сделать оверлордом' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Сделать суперадминистратором' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Связаться' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Открыть организацию' })).toHaveAttribute('href', '/organizations/one/workspace/streams');
+  expect(await screen.findByRole('button', { name: 'Заявки · 0' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Потоки и команды' })).not.toBeInTheDocument();
 });
 
 test('a late save for organization A never replaces organization B after navigation', async () => {

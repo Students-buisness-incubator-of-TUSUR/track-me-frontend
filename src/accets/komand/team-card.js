@@ -1,4 +1,6 @@
 import { getPrimaryRole } from '../../utils/user-role';
+import { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
+import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import "./team-card.css";
@@ -14,7 +16,7 @@ import TextBox from "../text-box/text-box";
 import { adminRoleName, backendURLBackend, backendURLMeeting, backendURLSSO, superadminRoleName } from "../../services/constants";
 import CheckBox from "../check-box/check-box";
 import RouteLeaveGuard from "../app-shell/RouteLeaveGuard";
-import TrackerIcon from "../app-shell/TrackerIcon";
+import TrackerIcon, { StatusLabel } from "../app-shell/TrackerIcon";
 import { teamReturnTarget } from '../../utils/team-navigation';
 
 const backendHost = backendURLBackend;
@@ -241,10 +243,11 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
   };
 
   const user = useGetUserInfo();
+  const workspaceRole = useWorkspaceRole(getPrimaryRole(user?.roles));
   useEffect(() => {
-    setRole(getPrimaryRole(user?.roles));
+    setRole(workspaceRole);
     setUsername(user.username);
-  }, [user]);
+  }, [user, workspaceRole]);
 
   useEffect(() => {
     const streamIdFromTeam = teamData?.streams?.[0]?.id;
@@ -282,6 +285,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
   };
 
   const loadMeetings = useCallback(async () => {
+    setMeetingsLoading(true);
     setMeetingsError("");
     try {
       const response = await fetch(
@@ -299,9 +303,8 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
 
       setMeetings(sortedMeetings);
       setTotalPages(data.totalPages || 1);
-    } catch (error) {
+    } catch {
       setMeetingsError("Не удалось загрузить встречи");
-      handleApiError(error, "загрузке встреч");
     } finally {
       setMeetingsLoading(false);
     }
@@ -1280,7 +1283,7 @@ return (
             </button>
             {teamData.passive && !isEditing && role === "TRACKER" ? (
               <div className="team-card_tooltip-wrapper">
-                <span className="team-card_passive-badge">Отчислена</span>
+                <StatusLabel status="PASSIVE" className="team-card_passive-badge">Отчислена</StatusLabel>
                 <span className="team-card_tooltip-text">Карточку отчисленной команды нельзя редактировать</span>
               </div>
             ) : (
@@ -1302,7 +1305,7 @@ return (
               </button>
             )}
             {teamData.passive && !isEditing && role !== "TRACKER" && (
-              <span className="team-card_passive-badge">Отчислена</span>
+              <StatusLabel status="PASSIVE" className="team-card_passive-badge">Отчислена</StatusLabel>
             )}
           </div>
           <section className="team-card_summary" aria-label="Сводка команды">
@@ -1317,13 +1320,16 @@ return (
               {teamFields}
             </div>
             <div className="team-card_meetings-container">
-              <h2>Встречи <span className="team-card_count">{meetings.length}</span></h2>
-              <div className="team-card_meetings-columns" aria-hidden="true"><span>Дата</span><span>Встреча</span><span>Статус команды</span></div>
+              <h2>Встречи {!meetingsError && (!meetingsLoading || meetings.length > 0) && <span className="team-card_count">{meetings.length}</span>}</h2>
+              {!meetingsError && meetings.length > 0 && <div className="team-card_meetings-columns" aria-hidden="true"><span>Дата</span><span>Встреча</span><span>Статус команды</span></div>}
               <div className="team-card_meetings-list">
                 {meetingsLoading && <output>Загружаем встречи…</output>}
-                {meetingsError && <div role="alert">{meetingsError} <button type="button" onClick={loadMeetings}>Повторить</button></div>}
+                {meetingsError && <div className="team-card_meetings-error" role="alert"><TrackerIcon name="WITH_ISSUES" />
+                  <div><strong>{meetingsError}</strong><p>Попробуйте загрузить список ещё раз.</p></div>
+                  <button type="button" className="team-card_retry-button" onClick={loadMeetings}>Повторить</button>
+                </div>}
                 {!meetingsLoading && !meetingsError && meetings.length === 0 && <p className="team-card_empty">Встреч пока нет. Запланируйте первую встречу команды.</p>}
-                {meetings.map((meeting) => editingMeetingId === meeting.id ? (
+                {!meetingsError && meetings.map((meeting) => editingMeetingId === meeting.id ? (
                   <div
                     key={meeting.id}
                     className={`team-card_meetings-button team-card_meeting-editing-container team-card_meeting-text ${getMeetingStatusClass(meeting.status)}`}
@@ -1382,7 +1388,7 @@ return (
                     </button>
                     <button className={`team-card_meetings-button team-card_meeting-text ${getMeetingStatusClass(meeting.status)}`} onClick={() => handleMeetingClick(meeting)}>
                       <span>Встреча {meeting.number}</span>
-                      <span className="team-card_meeting-status-label">{meetingStatusLabels[meeting.status] || "Статус не указан"}</span>
+                      <StatusLabel status={meeting.status} className="team-card_meeting-status-label">{meetingStatusLabels[meeting.status] || "Статус не указан"}</StatusLabel>
                     </button>
                     <span className={`team-card_team-status team-card_status-value team-card_status-${meeting.teamStatus}`}>{teamStatusLabels[meeting.teamStatus] && <TrackerIcon name={meeting.teamStatus} />}{teamStatusLabels[meeting.teamStatus] || "—"}</span>
                     <button className="team-card_open-meeting" onClick={() => handleMeetingClick(meeting)} aria-label={`Открыть встречу ${meeting.number}`}>Открыть</button>

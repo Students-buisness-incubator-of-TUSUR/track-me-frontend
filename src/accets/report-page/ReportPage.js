@@ -1,7 +1,8 @@
 import SelectBox from '../select-box/select-box';
 import { getPrimaryRole } from '../../utils/user-role';
 // accets/report/ReportPage.js
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useContext, useState, useEffect, useCallback, useRef } from "react";
+import OrganizationWorkspaceContext, { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
 import "./ReportPage.css";
 import { ChevronIcon, SortIcon } from "../app-shell/ControlIcons";
 import { fetchReportExcel, fetchReports, fetchStreams, fetchTrackers } from "../../services/requests";
@@ -288,9 +289,11 @@ export default function ReportPage({
     loadTrackers();
   }, [loadStreams, loadTrackers]);
   const user = useGetUserInfo();
+  const workspace = useContext(OrganizationWorkspaceContext);
+  const workspaceRole = useWorkspaceRole(getPrimaryRole(user?.roles));
   useEffect(() => {
-    setUserRole(getPrimaryRole(user?.roles));
-  }, [user]);
+    setUserRole(workspaceRole);
+  }, [user, workspaceRole]);
   const reportUsernames = new Set(reports.map(report => {
     return report.username;
   }));
@@ -317,10 +320,10 @@ export default function ReportPage({
     return exporting ? 'Выгружаем…' : 'Выгрузить отчет';
   }
   function _renderContent4() {
-    return !trackerView && <button className="report-btn" onClick={handleExportExcel} disabled={exporting}>{_renderContent3()}</button>;
+    return !trackerView && <button className="report-btn" onClick={handleExportExcel} disabled={exporting || Boolean(workspace)}>{_renderContent3()}</button>;
   }
   function _renderContent5() {
-    return !embedded && (userRole === 'ADMIN' || userRole === 'SUPER_ADMIN') && <WeeklyTeamReports />;
+    return !workspace && !embedded && (userRole === 'ADMIN' || userRole === 'SUPER_ADMIN') && <WeeklyTeamReports />;
   }
   function _renderContent6() {
     return exportError && <div className="report-feedback" role="alert">{exportError}<button type="button" onClick={handleExportExcel}>Повторить</button></div>;

@@ -1,5 +1,6 @@
 import { getCsrfConfigForFetch } from "../utils/csrf-utils";
 import { backendURLBackend, backendURLMeeting, backendURLSSO } from "./constants";
+import { workspaceFetch as fetch } from './organization-workspace-fetch';
 
 
 export async function fetchMeetingReport({ streamId, filters, page, size, sort }) {

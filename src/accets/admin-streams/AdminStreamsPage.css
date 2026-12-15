@@ -49,6 +49,7 @@
 .tm-stream-team-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
 .tm-stream-team-filters :is(input, select) { min-height: 44px; max-width: 100%; padding: 10px 14px; border: 1px solid #8c8496; border-radius: 12px; background: #fff; color: #1f1b20; font: inherit; }
 .tm-stream-show-more { min-height: 44px; margin-top: 12px; padding: 8px 0; border: 0; background: none; color: #6821c6; font-weight: 600; cursor: pointer; }
+.tm-stream-team-list-actions { display: flex; flex-wrap: wrap; gap: 0 24px; }
 .tm-stream-settings { display: grid; gap: 24px; }
 .tm-stream-settings .tm-stream-form { max-width: none; margin: 0; }
 .tm-stream-form-embedded .create-stream_title { font-size: 20px; line-height: 28px; margin-bottom: 8px; }
@@ -76,3 +77,4 @@
   .tm-stream-table td:last-child { padding-top: 12px; }
   .tm-stream-table td:last-child a { width: 100%; }
 }
+.tm-page-heading > .tm-button:disabled { opacity: .5; cursor: not-allowed; }

@@ -6,6 +6,8 @@ import { teamEntryState } from '../../utils/team-navigation';
 import './AppShell.css';
 import OrganizationIdentityContext from '../organizations/OrganizationIdentityContext';
 import { RegistrationRequestsContext } from '../list-trackers/RegistrationRequestsContext';
+import OrganizationWorkspaceContext, { workspacePath } from '../organizations/OrganizationWorkspaceContext';
+import SelectBox from '../select-box/select-box';
 const navigation = {
   TRACKER: [{
     label: 'Мои встречи',
@@ -94,8 +96,9 @@ export function AppHeader({
   requestCount: suppliedRequestCount
 }) {
   const identity = useContext(OrganizationIdentityContext);
+  const workspace = useContext(OrganizationWorkspaceContext);
   const registrationRequests = useContext(RegistrationRequestsContext);
-  const requestCount = suppliedRequestCount ?? (getPrimaryRole([role]) === 'SUPER_ADMIN' ? registrationRequests?.requests?.length : undefined);
+  const requestCount = suppliedRequestCount ?? (workspace || getPrimaryRole([role]) === 'SUPER_ADMIN' ? registrationRequests?.requests?.length : undefined);
   const organizationLabel = identity?.organizationName || 'Организация не указана';
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -107,7 +110,7 @@ export function AppHeader({
   const headerRef = useRef(null);
   const profileButtonRef = useRef(null);
   const mobileButtonRef = useRef(null);
-  const links = navigation[getPrimaryRole([role || ''])] || [];
+  const links = navigation[workspace ? 'SUPER_ADMIN' : getPrimaryRole([role || ''])] || [];
   useEffect(() => {
     const update = () => {
       return setOnline(navigator.onLine !== false);
@@ -202,12 +205,15 @@ export function AppHeader({
   }
   return <header className="tm-header" ref={headerRef}>
       <div className="tm-header-inner">
-        <Link className="tm-brand" to="/after-login" aria-label="TrackMe — на главную">
+        <Link className="tm-brand" to={workspace ? '/streams' : '/after-login'} aria-label="TrackMe — на главную">
           <img src="/icons/trackme-mark.svg" width="28" height="32" alt="" />TrackMe
         </Link>
         <nav className="tm-desktop-nav" aria-label="Основные разделы"><Navigation links={links} reportCount={reportCount} requestCount={requestCount} /></nav>
         <div className="tm-header-actions">
-          {_renderContent3()}
+          {workspace ? <SelectBox className="tm-workspace-select" aria-label="Организация" value={workspace.organization.id}
+            onChange={event => window.location.assign(workspacePath(event.target.value))}>
+            {workspace.organizations.map(organization => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
+          </SelectBox> : _renderContent3()}
           <button ref={profileButtonRef} className="tm-profile-toggle" type="button" aria-label="Открыть меню профиля" aria-expanded={profileOpen} aria-controls="tm-profile-menu" onClick={() => {
           setMenuOpen(false);
           setProfileOpen(value => {
@@ -223,6 +229,7 @@ export function AppHeader({
           {_renderContent6()}
         </div>
       </div>
+      {workspace && <div className="tm-workspace-banner"><span>Вы в организации <strong>{workspace.organization.name}</strong></span><a href="/organizations">Все организации</a></div>}
       {_renderContent0()}
     {_renderContent1()}
     {_renderContent10()}

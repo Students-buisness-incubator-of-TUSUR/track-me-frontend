@@ -11,6 +11,7 @@ import { readAllPages } from '../../services/read-all-pages';
 import noUserPhoto from '../../files/no-user-photo.png';
 import './ProfilePage.css';
 import PasswordChange from './PasswordChange';
+import { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
 const roleLabels = {
   TRACKER: 'Трекер',
   ADMIN: 'Администратор',
@@ -64,7 +65,7 @@ export default function ProfilePage() {
   const [teams, setTeams] = useState(null);
   const [teamsError, setTeamsError] = useState(false);
   const [teamAttempt, setTeamAttempt] = useState(0);
-  const role = getPrimaryRole(currentUser?.roles);
+  const role = useWorkspaceRole(getPrimaryRole(currentUser?.roles));
   const ownProfile = Boolean(currentUser && userData && currentUser.username === userData.username);
   const targetRole = getPrimaryRole(userData?.roles);
   const original = cleanFields(userData || {});

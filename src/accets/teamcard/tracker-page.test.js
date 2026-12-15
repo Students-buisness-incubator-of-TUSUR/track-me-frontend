@@ -2,12 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import TrackerPage, { teamFilters } from './TrackerPage';
-import { fetchStreams, fetchTrackers } from '../../services/requests';
+import { fetchStreams, fetchTrackers, fetchUserInfo } from '../../services/requests';
 import { useGetUserInfo } from '../../services/util';
+import OrganizationWorkspaceContext from '../organizations/OrganizationWorkspaceContext';
 
 jest.mock('../app-shell/AppShell', () => function Shell({ children }) { return <main>{children}</main>; });
 jest.mock('../../services/util', () => ({ useGetUserInfo: jest.fn() }));
-jest.mock('../../services/requests', () => ({ fetchStreams: jest.fn(), fetchTrackers: jest.fn() }));
+jest.mock('../../services/requests', () => ({ fetchStreams: jest.fn(), fetchTrackers: jest.fn(), fetchUserInfo: jest.fn() }));
 
 const stream = { id: 'stream', name: 'Осень', startDate: '2025-01-01', endDate: '2099-12-31', active: true, meetingsCount: 8,
   ntiMarkets: [{ id: 'market', name: 'HealthNet', displayName: 'Хелснет' }] };
@@ -47,6 +48,14 @@ function mount(path = '/all-team-cards') {
 }
 const teamRequests = () => global.fetch.mock.calls.filter(([input]) => String(input).includes('/team-cards?'));
 const latestFilters = () => JSON.parse(teamRequests().at(-1)[1].body).filters;
+
+test('shows full name for an assigned administrator missing from the tracker directory', async () => {
+  fetchTrackers.mockResolvedValue(response({ content: [], page: { totalPages: 1 } }));
+  fetchUserInfo.mockResolvedValue(response({ username: 'anna', fullName: 'Анна Смирнова' }));
+  mount();
+  expect(await screen.findByRole('link', { name: 'Анна Смирнова' })).toHaveAttribute('href', '/profile/anna');
+  expect(screen.queryByRole('link', { name: 'anna', exact: true })).not.toBeInTheDocument();
+});
 
 test.each(['Команда a', 'Редактировать команду Команда a', 'Создать команду'])('preserves the filtered tracker list and its own profile origin when opening %s', async label => {
   render(<MemoryRouter initialEntries={[{ pathname: '/all-team-cards', search: '?username=anna&status=OK', hash: '#teams', state: { from: '/profile/anna' } }]}><TrackerPage /><NavigationState /></MemoryRouter>);
@@ -95,6 +104,36 @@ test('renders grouped administrative rows, real counts, profile links and edit l
   expect(screen.getByRole('link', { name: 'Редактировать команду Команда a' })).toHaveAttribute('href', '/teamcard/a/edit');
   expect(await screen.findByText('Не запланирована')).toBeInTheDocument();
   expect(new URL(teamRequests()[0][0]).pathname).toBe('/backend/api/v1/admin/team-cards');
+});
+
+test('gives the overlord the administrative team view inside an organization workspace', async () => {
+  useGetUserInfo.mockReturnValue({ ...user, roles: ['OVERLORD'] });
+  render(<MemoryRouter initialEntries={['/all-team-cards']}><OrganizationWorkspaceContext.Provider value={{ organization: { id: 'org' } }}><TrackerPage /></OrganizationWorkspaceContext.Provider></MemoryRouter>);
+  await screen.findByRole('link', { name: 'Команда a' });
+  expect(screen.getByRole('columnheader', { name: 'Трекер' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Команды', exact: true })).toBeInTheDocument();
+  expect(new URL(teamRequests()[0][0]).pathname).toBe('/backend/api/v1/admin/team-cards');
+});
+
+test.each([['ADMIN', 7], ['TRACKER', 6]])('shares the column structure across streams for %s despite different content lengths', async (role, columns) => {
+  useGetUserInfo.mockReturnValue({ ...user, roles: [role] });
+  const otherStream = { ...stream, id: 'other', name: 'Второй поток', startDate: '2025-02-01' };
+  fetchStreams.mockResolvedValue(response({ content: [stream, otherStream], page: { totalPages: 1 } }));
+  global.fetch = jest.fn(input => String(input).includes('/api/v1/meetings')
+    ? Promise.resolve(response({ content: [], page: { totalPages: 1 } }))
+    : Promise.resolve(response({ content: [card('short', { name: 'Я' }), card('long', {
+      name: 'ОченьДлинноеНазваниеКомандыБезПробелов'.repeat(4), username: 'ОченьДлинныйНикТрекера'.repeat(4), streams: [otherStream],
+    })], page: { totalPages: 1, totalElements: 2 } })));
+  mount(role === 'TRACKER' ? '/team-cards' : '/all-team-cards');
+  await screen.findByRole('link', { name: 'Я' });
+  const tables = screen.getAllByRole('table');
+  expect(tables).toHaveLength(2);
+  // Column groups have no accessible role; inspect their shared sizing structure directly.
+  // eslint-disable-next-line testing-library/no-node-access
+  const structure = table => [...table.querySelectorAll('colgroup col')].map(col => col.className);
+  expect(structure(tables[0])).toHaveLength(columns);
+  expect(structure(tables[0])).toEqual(structure(tables[1]));
+  for (const table of tables) expect(within(table).getAllByRole('columnheader')).toHaveLength(columns);
 });
 
 test('respects tracker username from URL independently of old remembered stream and keeps it when clearing filters', async () => {

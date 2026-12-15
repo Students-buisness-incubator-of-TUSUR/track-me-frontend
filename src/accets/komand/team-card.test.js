@@ -1260,9 +1260,10 @@ describe("Error handling / edge cases", () => {
     );
   });
 
-  it("renders without crash when meetings fetch fails", async () => {
+  it("shows a styled meeting error without a false zero count and recovers after retry", async () => {
+    let failed = true;
     global.fetch = jest.fn((url, opts) => {
-      if (url.includes("meeting.test/api/v1/meetings")) {
+      if (failed && url.includes("meeting.test/api/v1/meetings")) {
         return Promise.reject(new Error("Network error"));
       }
       return buildFetch()(url, opts);
@@ -1279,8 +1280,13 @@ describe("Error handling / edge cases", () => {
         </Routes>
       </MemoryRouter>
     );
-    await waitFor(() => expect(screen.getByTestId("header")).toBeInTheDocument());
+    expect(await screen.findByRole('alert')).toHaveClass('team-card_meetings-error');
+    expect(screen.getByRole('heading', { level: 2, name: 'Встречи' })).toBeInTheDocument();
     expect(screen.queryByText("Встреча 1")).not.toBeInTheDocument();
+    failed = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByText('Встреча 1')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it("renders without crash when nti-markets fetch fails", async () => {

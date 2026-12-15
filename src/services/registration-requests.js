@@ -1,4 +1,5 @@
 import { backendURLSSO } from './constants';
+import { workspaceFetch as fetch } from './organization-workspace-fetch';
 import { fetchAdministrators, fetchTrackers } from './requests';
 import { readAllPages } from './read-all-pages';
 import { getCsrfConfigForFetch } from '../utils/csrf-utils';

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTeamEntryState } from '../../utils/team-navigation';
 import AppShell from '../app-shell/AppShell';
+import { StatusLabel } from '../app-shell/TrackerIcon';
 import Dialog from '../app-shell/Dialog';
 import { loadTrackerDashboard } from './TrackerMeetingsPage';
 import { orderTrackerTeams } from '../teamcard/trackerTeamOrder';
@@ -208,8 +209,8 @@ export default function MyTeamsPage() {
             const done = team.meetingsCompletedCount ?? meetings.filter(meeting => ['COMPLETED', 'FINALLY_COMPLETED'].includes(meeting.status)).length;
             return <tr key={team.id}>
               <th scope="row"><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link></th>
-              <td data-label="Статус последней встречи"><span className={`tm-team-status tm-team-status-${team.passive ? 'passive' : team.status}`}>
-                {team.passive ? 'Отчислена' : statuses[team.status] || 'Нет статуса'}</span></td>
+              <td data-label="Статус последней встречи"><StatusLabel status={team.passive ? 'PASSIVE' : team.status} className={`tm-team-status tm-team-status-${team.passive ? 'passive' : team.status}`}>
+                {team.passive ? 'Отчислена' : statuses[team.status] || 'Нет статуса'}</StatusLabel></td>
               <td data-label="Оценка">{team.averageGrade == null ? '—' : Number(team.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
               <td data-label="Встречи">{done}{group.stream?.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
               <td data-label="Следующая встреча">{next ? new Date(next.startDate).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'не запланирована'}</td>

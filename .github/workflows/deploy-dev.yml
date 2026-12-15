@@ -75,6 +75,13 @@ jobs:
             DEV_API_URI="https://api.trackme.test.startup-poligon.com"
             DEV_SSO_URI="https://sso.trackme.test.startup-poligon.com"
 
+            # Save workflow input and remove it from the shell environment:
+            # docker compose interpolation must come from .env so rollbacks can restore the old tag.
+            TARGET_FRONTEND_IMAGE="${FRONTEND_IMAGE:-}"
+            unset FRONTEND_IMAGE
+
+            state_dir="$PWD/.deploy-state"
+            state_new=""
             backup=""
             snapshot_dir=""
             deployment_active=false
@@ -132,9 +139,9 @@ jobs:
             }
 
             restore_running_images() {
-              local file image_id image_ref
-              [ -n "${snapshot_dir:-}" ] && [ -d "$snapshot_dir" ] || return 0
-              for file in "$snapshot_dir"/*; do
+              local dir="${1:-${snapshot_dir:-}}" file image_id image_ref
+              [ -n "$dir" ] && [ -d "$dir" ] || return 0
+              for file in "$dir"/*; do
                 [ -f "$file" ] || continue
                 image_id="$(sed -n '1p' "$file")"
                 image_ref="$(sed -n '2p' "$file")"
@@ -148,6 +155,55 @@ jobs:
                   echo "::warning::Old image $image_id for $image_ref is missing; cannot restore" >&2
                 fi
               done
+            }
+
+            verify_running_images() {
+              local dir="${1:-${snapshot_dir:-}}" file service expected_id cid actual_id
+              [ -n "$dir" ] && [ -d "$dir" ] || return 0
+              for file in "$dir"/*; do
+                [ -f "$file" ] || continue
+                service="$(basename "$file")"
+                expected_id="$(sed -n '1p' "$file")"
+                cid="$(docker compose ps -q "$service" 2>/dev/null | head -n 1 || true)"
+                if [ -z "$cid" ]; then
+                  echo "::error::Container for $service is not running" >&2
+                  return 1
+                fi
+                actual_id="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)"
+                if [ "$actual_id" != "$expected_id" ]; then
+                  echo "::error::Image mismatch for $service: expected $expected_id, got $actual_id" >&2
+                  return 1
+                fi
+              done
+              return 0
+            }
+
+            recover_unfinished_deployment() {
+              local state="$1"
+              echo "::warning::Found unfinished deployment state in $state; restoring previous configuration" >&2
+              if [ ! -f "$state/env.backup" ] || [ ! -d "$state/images" ]; then
+                echo "::error::Unfinished state in $state is incomplete; inspect it manually" >&2
+                return 1
+              fi
+              restore_running_images "$state/images"
+              cp -p "$state/env.backup" .env || {
+                echo "::error::Could not restore .env from $state/env.backup" >&2
+                return 1
+              }
+              if ! timeout 120 docker compose up -d; then
+                echo "::error::Could not start containers while recovering $state" >&2
+                return 1
+              fi
+              if ! verify_running_images "$state/images"; then
+                echo "::error::Recovered containers do not match images snapshot in $state" >&2
+                return 1
+              fi
+              if ! verify_public 45; then
+                echo "::error::Recovered configuration failed public verification; state kept in $state" >&2
+                return 1
+              fi
+              echo "Recovered previous deployment from $state" >&2
+              return 0
             }
 
             verify_public_once() {
@@ -285,20 +341,18 @@ jobs:
                     cp -p "$backup" .env || echo "::error::Could not restore .env from $backup" >&2
                   fi
                   if timeout 120 docker compose up -d; then
-                    if verify_public 45; then
+                    if verify_running_images && verify_public 45; then
                       echo "Previous configuration restored and verified" >&2
-                      rm -f "$backup"
-                      rm -rf "$snapshot_dir"
+                      rm -rf "$state_dir"
                     else
-                      echo "::error::Previous configuration restored, but its public check failed; backup kept at ${backup:-none}, images snapshot at ${snapshot_dir:-none}" >&2
+                      echo "::error::Previous configuration restored, but image or public check failed; state kept at ${state_dir}" >&2
                     fi
                   else
-                    echo "::error::Rollback compose up failed; backup kept at ${backup:-none}, images snapshot at ${snapshot_dir:-none}" >&2
+                    echo "::error::Rollback compose up failed; state kept at ${state_dir}" >&2
                     docker compose ps >&2 || true
                   fi
                 else
-                  [ -n "${backup:-}" ] && rm -f "$backup"
-                  [ -n "${snapshot_dir:-}" ] && rm -rf "$snapshot_dir"
+                  [ -n "${state_new:-}" ] && rm -rf "$state_new"
                 fi
               fi
               exit "$status"
@@ -309,16 +363,25 @@ jobs:
             trap 'exit 130' INT
             trap 'exit 143' TERM
 
+            if [ -d "$state_dir" ]; then
+              recover_unfinished_deployment "$state_dir" || exit 1
+              rm -rf "$state_dir"
+            fi
+
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
             touch .env
             chmod 600 .env
-            backup="$(mktemp .env.backup.XXXXXX)"
-            chmod 600 "$backup"
-            cp -p .env "$backup"
-            snapshot_dir="$(mktemp -d .images.XXXXXX)"
-            chmod 700 "$snapshot_dir"
+            state_new="$(mktemp -d .deploy-state.new.XXXXXX)"
+            chmod 700 "$state_new"
+            mkdir -p "$state_new/images"
+            cp -p .env "$state_new/env.backup"
+            snapshot_dir="$state_new/images"
             snapshot_running_images || exit 1
+            mv "$state_new" "$state_dir"
+            state_new=""
+            backup="$state_dir/env.backup"
+            snapshot_dir="$state_dir/images"
             deployment_active=true
 
             sso_supports_runtime_config() {
@@ -338,12 +401,12 @@ jobs:
               [ "$supported" = true ]
             }
 
-            docker pull "$FRONTEND_IMAGE"
+            docker pull "$TARGET_FRONTEND_IMAGE"
             frontend_supports_same_origin=false
-            if docker run --rm --entrypoint cat "$FRONTEND_IMAGE" /etc/nginx/conf.d/default.conf 2>/dev/null \
+            if docker run --rm --entrypoint cat "$TARGET_FRONTEND_IMAGE" /etc/nginx/conf.d/default.conf 2>/dev/null \
                 | grep -q 'trackme-client-gateway'; then
               frontend_supports_same_origin=true
-              echo "Same-origin API proxy detected in $FRONTEND_IMAGE"
+              echo "Same-origin API proxy detected in $TARGET_FRONTEND_IMAGE"
             fi
             sso_supports_runtime_config_flag=false
             if sso_supports_runtime_config; then
@@ -358,7 +421,7 @@ jobs:
 
             # One atomic .env replacement: image and both URI values always stay consistent.
             update_env \
-              FRONTEND_IMAGE="$FRONTEND_IMAGE" \
+              FRONTEND_IMAGE="$TARGET_FRONTEND_IMAGE" \
               REACT_APP_BACKEND_URI="$target_uri" \
               BACKEND_URI="$target_uri"
 
@@ -368,6 +431,5 @@ jobs:
             wait_local frontend http://localhost:3000/ trackme-frontend
 
             deploy_verified=true
-            rm -f "$backup"
-            rm -rf "$snapshot_dir"
+            rm -rf "$state_dir"
             docker image prune -f || true

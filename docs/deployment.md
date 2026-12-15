@@ -73,7 +73,11 @@ Workflow прописывает `FRONTEND_IMAGE=…:vX.Y.Z` в `~/track-me-prod/
 > cd "$HOME/track-me-prod"
 > docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml up -d
 > ```
-> и убедитесь, что OAuth-callback соответствует выбранному `BACKEND_URI`. Подробнее —
+> и убедитесь, что OAuth-callback соответствует выбранному `BACKEND_URI`. **Перед следующим
+> обычным релизом** (workflow `Deploy to PROD` обновляет только `FRONTEND_IMAGE` и не меняет
+> `REACT_APP_BACKEND_URI`/`BACKEND_URI`) верните оба URI на origin сайта
+> `https://trackme.startup-poligon.com` и снова перезапустите весь compose-проект — но только
+> после того, как и фронтенд, и SSO поддерживают same-origin. Подробнее —
 > `docs/prod-deployment.md` в монорепо `track-me`.
 
 ## Разовая настройка GitHub

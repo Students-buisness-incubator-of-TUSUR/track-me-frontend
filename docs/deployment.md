@@ -65,12 +65,17 @@ Workflow прописывает `FRONTEND_IMAGE=…:vX.Y.Z` в `~/track-me-prod/
 
 > Same-origin на основном домене требует одновременно нового образа фронтенда с nginx-прокси
 > в `docker/nginx.conf` **и** образа SSO с меткой `net.trackme.sso.runtime-config=true`
-> (кнопки Яндекса берут gateway из `BACKEND_URI`). Если при откате или выкатке хотя бы один
-> образ старый, оставьте/верните в `~/track-me-prod/.env` совместимую пару
+> (кнопки Яндекса берут gateway из `BACKEND_URI`). Обновляйте SSO до переключения URI: если
+> хотя бы один образ старый, оставьте/верните в `~/track-me-prod/.env` совместимую пару
 > `REACT_APP_BACKEND_URI=https://api.trackme.startup-poligon.com` и
 > `BACKEND_URI=https://api.trackme.startup-poligon.com`, затем перезапустите весь compose-проект
-> (не только `trackme-frontend`) и убедитесь, что OAuth-callback соответствует выбранному
-> `BACKEND_URI`. Подробнее — `docs/prod-deployment.md` в монорепо `track-me`.
+> (не только `trackme-frontend`):
+> ```bash
+> cd "$HOME/track-me-prod"
+> docker compose -p track-me-prod --project-directory . -f docker/docker-compose.prod.yaml up -d
+> ```
+> и убедитесь, что OAuth-callback соответствует выбранному `BACKEND_URI`. Подробнее —
+> `docs/prod-deployment.md` в монорепо `track-me`.
 
 ## Разовая настройка GitHub
 

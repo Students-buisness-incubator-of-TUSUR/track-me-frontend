@@ -103,7 +103,9 @@ function MeetingCreatePage() {
 function ApplicationRoutes() {
     const identity = useSelector(state => state.user.user);
     const workspace = React.useContext(OrganizationWorkspaceContext);
-    const scopedIdentity = workspace ? { ...identity, organizationId: workspace.organization.id, organizationName: workspace.organization.name, roles: ['SUPER_ADMIN'] } : identity;
+    const scopedIdentity = React.useMemo(() => workspace
+        ? { ...identity, organizationId: workspace.organization.id, organizationName: workspace.organization.name, roles: ['SUPER_ADMIN'] }
+        : identity, [identity, workspace]);
     const { pathname } = useLocation();
     // OVERLORD has global backend access, not an implicit selected-organization workspace.
     const unsupportedWorkspace = !workspace && getPrimaryRole(identity?.roles) === 'OVERLORD' &&

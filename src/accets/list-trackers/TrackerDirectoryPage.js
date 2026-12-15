@@ -102,7 +102,8 @@ function DirectoryContent({ loading, error, filtered, query, streamId, onRetry, 
   if (loading) return <output className="tm-directory-state">Загружаем пользователей…</output>;
   if (error) return <div className="tm-directory-state" role="alert"><p>{error}</p><button className="tm-button" onClick={onRetry}>Повторить</button></div>;
   if (!filtered.length) return <div className="tm-directory-state"><h2>{query || streamId ? 'Ничего не найдено' : 'Пользователей пока нет'}</h2><p>{query || streamId ? 'Измените поисковый запрос или фильтр' : 'Здесь появятся трекеры'}</p></div>;
-  const userLabel = locked ? 'Пользователь' : administrators ? 'Администратор' : 'Трекер';
+  const roleLabel = administrators ? 'Администратор' : 'Трекер';
+  const userLabel = locked ? 'Пользователь' : roleLabel;
   return <><table className="tm-directory-table"><thead><tr><th>{userLabel}</th><th>Почта</th><th>Команд</th><th><span className="tm-directory-sr">Действия</span></th></tr></thead><tbody>
             {visible.map(user => <tr key={user.username}><td data-label={userLabel}><Link className="tm-directory-name" to={`/profile/${encodeURIComponent(user.username)}`}>{user.fullName || user.username}</Link><small>{user.username}</small>{!locked && !user.enabled && <span className="tm-directory-pending">Не активирован</span>}</td>
               <td data-label="Почта">{user.email || '—'}</td><td data-label="Команд">{data.teams ? new Set(data.teams.filter(team => team.username === user.username).map(team => team.id)).size : '—'}</td>

@@ -28,10 +28,10 @@ export default function OrganizationWorkspaceProvider({ organizationId, children
           }
         } catch { /* Optional browser storage must not block opening an organization. */ }
         setState({ organization, organizations, scope });
-      }).catch(failure => { if (active && failure.name !== 'AbortError') setError(failure.message); });
+      }).catch(error_ => { if (active && error_.name !== 'AbortError') setError(error_.message); });
     return () => { active = false; controller.abort(); };
   }, [organizationId, scope, attempt]);
-  if (!state || state.scope !== scope) return <AppShell role="OVERLORD"><section role={error ? 'alert' : 'status'}>
+  if (state?.scope !== scope) return <AppShell role="OVERLORD"><section role={error ? 'alert' : 'status'}>
     <h1>{error ? 'Не удалось открыть организацию' : 'Загружаем организацию…'}</h1>
     {error && <><p>{error}</p><button type="button" className="tm-org-button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></>}
     <a href="/organizations">Все организации</a>

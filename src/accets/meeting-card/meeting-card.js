@@ -564,7 +564,12 @@ export default function MeetingCard() {
       return correctingClosedReport ? 'completed' : _getVariant9();
     }
   function _renderContent0() {
-    return !loading && !loadError && <StatusLabel status={missed ? 'NOT_HAPPENED' : correctingClosedReport ? 'COMPLETED' : closed ? 'CLOSED' : started ? 'WAITING_REPORT' : 'SCHEDULED'} className={`tm-meeting-badge tm-meeting-badge-${missed ? 'missed' : _getVariant0()}`}>{badge}</StatusLabel>;
+    let status = 'SCHEDULED';
+    if (missed) status = 'NOT_HAPPENED';
+    else if (correctingClosedReport) status = 'COMPLETED';
+    else if (closed) status = 'CLOSED';
+    else if (started) status = 'WAITING_REPORT';
+    return !loading && !loadError && <StatusLabel status={status} className={`tm-meeting-badge tm-meeting-badge-${missed ? 'missed' : _getVariant0()}`}>{badge}</StatusLabel>;
   }
   function _getVariant1() {
       return loadError ? '' : dateLabel;

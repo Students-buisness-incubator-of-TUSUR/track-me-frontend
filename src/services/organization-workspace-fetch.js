@@ -28,6 +28,16 @@ async function readJson(response) {
   return response.json();
 }
 
+function pageRequestOptions(options, original, organizationId, useServerFilter) {
+  const filters = original.filters || [];
+  const scopedFilters = useServerFilter
+    ? [...filters.filter(filter => filter.fieldName !== 'organizationId'), { fieldName: 'organizationId', type: 'EQ', value: organizationId }]
+    : filters;
+  const requestOptions = { ...options };
+  if (options.method?.toUpperCase() === 'POST') requestOptions.body = JSON.stringify({ ...original, filters: scopedFilters });
+  return requestOptions;
+}
+
 // OVERLORD legitimately reads global APIs. Scope their real data locally because SSO
 // has no organization filter and some backend versions reject UUID filters.
 async function readPages(url, options, organizationId, serverFilter = false) {
@@ -40,11 +50,7 @@ async function readPages(url, options, organizationId, serverFilter = false) {
     const target = new URL(url);
     target.searchParams.set('page', String(page));
     target.searchParams.set('size', '100');
-    const filters = useServerFilter
-      ? [...(original.filters || []).filter(filter => filter.fieldName !== 'organizationId'), { fieldName: 'organizationId', type: 'EQ', value: organizationId }]
-      : original.filters || [];
-    const requestOptions = { ...options };
-    if (options.method?.toUpperCase() === 'POST') requestOptions.body = JSON.stringify({ ...original, filters });
+    const requestOptions = pageRequestOptions(options, original, organizationId, useServerFilter);
     const response = await window.fetch(target.toString(), requestOptions);
     if (selectedWorkspaceOrganization() !== organizationId) throw new Error('Организация изменилась. Повторите действие.');
     if (response.status === 400 && useServerFilter && page === 0) { useServerFilter = false; continue; }
@@ -156,6 +162,95 @@ async function teamReports(url, options, org) {
   }), url);
 }
 
+async function streamRequest(id, context) {
+  const { path, method, org, options, send } = context;
+  if (method === 'GET' && !path.endsWith('/image')) {
+    const response = await send();
+    // Deletion callers must see the real missing-entity response when verifying.
+    if (!response.ok) return response;
+    const data = await readJson(response);
+    if (data.id !== id || data.organizationId !== org) throw foreign();
+    if (selectedWorkspaceOrganization() !== org) throw new Error('Организация изменилась. Повторите действие.');
+    return jsonResponse(data);
+  }
+  await stream(id, org, options);
+  return send();
+}
+
+async function teamRequest({ params, method, org, options, send }) {
+  const cardId = params.get('teamCardId') || params.get('id');
+  if (method === 'GET') return jsonResponse(await team(cardId, org, options, params.get('username')));
+  // On PATCH, username is the new assignee, not proof of the current owner.
+  if (method !== 'POST') await team(cardId, org, options, method === 'DELETE' ? params.get('username') : undefined);
+  if (params.get('streamId')) await stream(params.get('streamId'), org, options);
+  if (method === 'POST' && !params.get('streamId')) throw foreign();
+  if (params.get('username')) await user(params.get('username'), org, options);
+  return send();
+}
+
+async function backendRequest(context) {
+  const { path, method, url, params, org, options, send } = context;
+  if (/^\/api\/v1\/(?:admin\/)?(?:streams|team-cards)$/.test(path) && method === 'POST') {
+    return pageResponse(ownedRows(await readPages(url, options, org, true), org), url);
+  }
+  if (path.startsWith('/api/v1/team-cards/reports')) return teamReports(url, options, org);
+  if (path.startsWith('/api/v1/admin/reports/')) throw unavailable();
+  if (path === '/api/v1/streams/nti-markets') return send();
+  const streamMatch = /^\/api\/v1\/(?:admin\/stream|streams)\/([^/]+)(?:\/image)?$/.exec(path);
+  if (streamMatch) return streamRequest(decodeURIComponent(streamMatch[1]), context);
+  if (path === '/api/v1/admin/stream') throw unavailable();
+  if (path === '/api/v1/team-card/count') { await stream(params.get('streamId'), org, options); return send(); }
+  if (path === '/api/v1/admin/team-cards/by-user') {
+    return jsonResponse(await checkUserTeams(params.get('username'), org, options));
+  }
+  if (path === '/api/v1/admin/team-cards/reassign') {
+    const body = JSON.parse(options.body || '{}');
+    await Promise.all([checkUserTeams(body.fromUsername, org, options), user(body.toUsername, org, options)]);
+    return send();
+  }
+  if (/^\/api\/v1\/(?:admin\/)?team-card(?:\/passive)?$/.test(path)) return teamRequest(context);
+  throw unavailable();
+}
+
+async function ssoRequest({ path, method, url, params, org, options, send }) {
+  if (/^\/api\/v1\/users\/(trackers|administrators|super-administrators)$/.test(path) && method === 'POST') {
+    return pageResponse(ownedRows(await readPages(url, options, org), org), url);
+  }
+  if (path.startsWith('/api/v1/account/') || path.startsWith('/api/v1/organizations')) return send();
+  const userMatch = /^\/api\/v1\/users\/([^/]+)\/(info|photo|teams)$/.exec(path);
+  if (userMatch) {
+    const username = decodeURIComponent(userMatch[1]);
+    if (userMatch[2] === 'teams') return jsonResponse(await checkUserTeams(username, org, options));
+    await user(username, org, options);
+    return send();
+  }
+  if (/^\/api\/v1\/users(?:\/(enable|disable|unlock|promote))?$/.test(path)) {
+    if (method === 'DELETE') await checkUserTeams(params.get('username'), org, options);
+    else await user(params.get('username'), org, options);
+    return send();
+  }
+  throw unavailable();
+}
+
+async function meetingsRequest({ path, params, org, options, send }) {
+  await team(params.get('teamCardId'), org, options);
+  const response = await send();
+  if (path !== '/api/v1/meetings' || !response.ok) return response;
+  const data = await readJson(response);
+  const content = Array.isArray(data) ? data : data.content;
+  if (!Array.isArray(content) || content.some(meeting => meeting.teamCardId !== params.get('teamCardId'))) throw foreign();
+  return jsonResponse(data);
+}
+
+async function meetingRequest(context) {
+  const { path, params, org, options, send } = context;
+  if (path.startsWith('/api/v1/meetings/reports')) { await stream(params.get('streamId'), org, options); return send(); }
+  if (path === '/api/v1/meetings' || path === '/api/v1/create-meeting') return meetingsRequest(context);
+  const meetingMatch = /^\/api\/v1\/(?:update-meeting|delete-meeting|super-admin-update|admin-update|image)\/([^/]+)$/.exec(path);
+  if (meetingMatch) { await checkMeeting(decodeURIComponent(meetingMatch[1]), params.get('teamCardId'), org, options); return send(); }
+  throw unavailable();
+}
+
 export async function workspaceFetch(input, options = {}) {
   const org = selectedWorkspaceOrganization();
   if (!org) return window.fetch(input, options);
@@ -175,81 +270,11 @@ export async function workspaceFetch(input, options = {}) {
     return window.fetch(input, options);
   };
   const params = url.searchParams;
-  if (service[1] === 'backend') {
-    if (/^\/api\/v1\/(?:admin\/)?(?:streams|team-cards)$/.test(path) && method === 'POST') {
-      return pageResponse(ownedRows(await readPages(url, options, org, true), org), url);
-    }
-    if (path.startsWith('/api/v1/team-cards/reports')) return teamReports(url, options, org);
-    if (path.startsWith('/api/v1/admin/reports/')) throw unavailable();
-    if (path === '/api/v1/streams/nti-markets') return send();
-    const streamMatch = /^\/api\/v1\/(?:admin\/stream|streams)\/([^/]+)(?:\/image)?$/.exec(path);
-    if (streamMatch) {
-      const id = decodeURIComponent(streamMatch[1]);
-      if (method === 'GET' && !path.endsWith('/image')) {
-        const response = await send();
-        // Deletion callers must see the real missing-entity response when verifying.
-        if (!response.ok) return response;
-        const data = await readJson(response);
-        if (data.id !== id || data.organizationId !== org) throw foreign();
-        if (selectedWorkspaceOrganization() !== org) throw new Error('Организация изменилась. Повторите действие.');
-        return jsonResponse(data);
-      }
-      await stream(id, org, options); return send();
-    }
-    if (path === '/api/v1/admin/stream') throw unavailable();
-    if (path === '/api/v1/team-card/count') { await stream(params.get('streamId'), org, options); return send(); }
-    if (path === '/api/v1/admin/team-cards/by-user') {
-      return jsonResponse(await checkUserTeams(params.get('username'), org, options));
-    }
-    if (path === '/api/v1/admin/team-cards/reassign') {
-      const body = JSON.parse(options.body || '{}');
-      await Promise.all([checkUserTeams(body.fromUsername, org, options), user(body.toUsername, org, options)]);
-      return send();
-    }
-    if (/^\/api\/v1\/(?:admin\/)?team-card(?:\/passive)?$/.test(path)) {
-      const cardId = params.get('teamCardId') || params.get('id');
-      if (method === 'GET') return jsonResponse(await team(cardId, org, options, params.get('username')));
-      // On PATCH, username is the new assignee, not proof of the current owner.
-      if (method !== 'POST') await team(cardId, org, options, method === 'DELETE' ? params.get('username') : undefined);
-      if (params.get('streamId')) await stream(params.get('streamId'), org, options);
-      if (method === 'POST' && !params.get('streamId')) throw foreign();
-      if (params.get('username')) await user(params.get('username'), org, options);
-      return send();
-    }
+  const context = { path, method, url, params, org, options, send };
+  switch (service[1]) {
+    case 'backend': return backendRequest(context);
+    case 'sso': return ssoRequest(context);
+    case 'meeting': return meetingRequest(context);
+    default: throw unavailable();
   }
-  if (service[1] === 'sso') {
-    if (/^\/api\/v1\/users\/(trackers|administrators|super-administrators)$/.test(path) && method === 'POST') {
-      return pageResponse(ownedRows(await readPages(url, options, org), org), url);
-    }
-    if (path.startsWith('/api/v1/account/') || path.startsWith('/api/v1/organizations')) return send();
-    const userMatch = /^\/api\/v1\/users\/([^/]+)\/(info|photo|teams)$/.exec(path);
-    if (userMatch) {
-      const username = decodeURIComponent(userMatch[1]);
-      if (userMatch[2] === 'teams') {
-        return jsonResponse(await checkUserTeams(username, org, options));
-      }
-      await user(username, org, options);
-      return send();
-    }
-    if (/^\/api\/v1\/users(?:\/(enable|disable|unlock|promote))?$/.test(path)) {
-      if (method === 'DELETE') await checkUserTeams(params.get('username'), org, options);
-      else await user(params.get('username'), org, options);
-      return send();
-    }
-  }
-  if (service[1] === 'meeting') {
-    if (path.startsWith('/api/v1/meetings/reports')) { await stream(params.get('streamId'), org, options); return send(); }
-    if (path === '/api/v1/meetings' || path === '/api/v1/create-meeting') {
-      await team(params.get('teamCardId'), org, options);
-      const response = await send();
-      if (path !== '/api/v1/meetings' || !response.ok) return response;
-      const data = await readJson(response);
-      const content = Array.isArray(data) ? data : data.content;
-      if (!Array.isArray(content) || content.some(meeting => meeting.teamCardId !== params.get('teamCardId'))) throw foreign();
-      return jsonResponse(data);
-    }
-    const meetingMatch = /^\/api\/v1\/(?:update-meeting|delete-meeting|super-admin-update|admin-update|image)\/([^/]+)$/.exec(path);
-    if (meetingMatch) { await checkMeeting(decodeURIComponent(meetingMatch[1]), params.get('teamCardId'), org, options); return send(); }
-  }
-  throw unavailable();
 }

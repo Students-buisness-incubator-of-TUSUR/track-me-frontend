@@ -72,6 +72,10 @@ function teamStatus(card) {
   return statuses[card.status] || 'Нет статуса';
 }
 
+function activeTeamStatus(card) {
+  return card.enabled === false ? 'CLOSED' : card.status;
+}
+
 function nextMeetingLabel(date) {
   if (date === undefined) return '—';
   if (date === null) return 'Не запланирована';
@@ -297,7 +301,7 @@ export default function TrackerPage() {
                   return <tr key={card.id} id={`team-${card.id}`} data-card-id={card.id}>
                     <th scope="row"><Link to={`/teamcard/${card.id}`} state={state} onClick={() => remember(card)}>{card.name}</Link></th>
                     {admin && <td data-label="Трекер">{card.username ? <Link to={`/profile/${encodeURIComponent(card.username)}`}>{card.trackerFullName || 'Имя не указано'}</Link> : '—'}</td>}
-                    <td data-label="Статус последней встречи"><StatusLabel status={card.passive ? 'PASSIVE' : card.enabled === false ? 'CLOSED' : card.status} className={`tm-admin-team-status tm-admin-team-status-${card.passive ? 'passive' : card.status}`}>{teamStatus(card)}</StatusLabel></td>
+                    <td data-label="Статус последней встречи"><StatusLabel status={card.passive ? 'PASSIVE' : activeTeamStatus(card)} className={`tm-admin-team-status tm-admin-team-status-${card.passive ? 'passive' : card.status}`}>{teamStatus(card)}</StatusLabel></td>
                     <td data-label="Оценка">{card.averageGrade == null || !Number.isFinite(Number(card.averageGrade)) ? '—' : Number(card.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td data-label="Встречи">{card.meetingsCompletedCount ?? '—'}{group.stream.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
                     <td className="tm-admin-team-next" data-label="Следующая встреча">{nextMeetingLabel(date)}</td>

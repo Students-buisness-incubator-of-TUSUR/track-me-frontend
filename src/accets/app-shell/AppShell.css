@@ -50,7 +50,7 @@ span.tm-organization { cursor: default; }
   .tm-organization { display: none; }
   .tm-desktop-nav, .tm-profile-toggle { display: none; }
   .tm-mobile-toggle { display: inline-flex; align-items: center; }
-  .tm-mobile-menu { position: fixed; inset: 72px 0 0; display: flex; flex-direction: column; gap: 4px; padding: 20px 24px; background: #fff; overflow: auto; }
+  .tm-mobile-menu { position: fixed; inset: var(--tm-header-height, 72px) 0 0; display: flex; flex-direction: column; gap: 4px; padding: 20px 24px; background: #fff; overflow: auto; }
   .tm-mobile-menu > :is(a, button, span) { display: flex; align-items: center; min-height: 48px; padding: 10px 14px; border: 0; border-radius: 10px; background: transparent; text-align: left; font-weight: 600; }
   .tm-mobile-menu button { cursor: pointer; }
   .tm-mobile-menu .tm-mobile-organization { color: #77707f; font-weight: 400; }
@@ -58,13 +58,12 @@ span.tm-organization { cursor: default; }
 @media (max-width: 767px) {
   .tm-workspace-select { width: min(180px, 42vw); max-width: none; min-width: 90px; }
   .tm-workspace-banner { padding: 8px 16px; font-size: 12px; }
-  .tm-header:has(.tm-workspace-banner) .tm-mobile-menu { top: 100%; }
   .tm-header { min-height: 60px; }
   .tm-header-inner { width: calc(100% - 32px); min-height: 60px; }
   .tm-brand { font-size: 20px; }
   .tm-desktop-nav, .tm-profile-toggle { display: none; }
   .tm-mobile-toggle { display: inline-flex; align-items: center; }
-  .tm-mobile-menu { position: fixed; inset: 60px 0 0; display: flex; flex-direction: column; gap: 4px; padding: 20px 16px; background: #fff; overflow: auto; }
+  .tm-mobile-menu { position: fixed; inset: var(--tm-header-height, 60px) 0 0; display: flex; flex-direction: column; gap: 4px; padding: 20px 16px; background: #fff; overflow: auto; }
   .tm-mobile-menu > :is(a, button, span) { display: flex; align-items: center; min-height: 48px; padding: 10px 14px; border: 0; border-radius: 10px; background: transparent; text-align: left; font-weight: 600; }
   .tm-mobile-menu button { cursor: pointer; }
   .tm-mobile-menu .tm-mobile-organization { color: #77707f; font-weight: 400; }

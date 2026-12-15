@@ -32,7 +32,7 @@ test('opening a workspace checks the organization, scopes restoration, and selec
   sessionStorage.setItem('trackerPageState', '{"page":2}');
   render(page('one'));
   expect(await screen.findByText('Первая организация · SUPER_ADMIN')).toBeInTheDocument();
-  expect(localStorage.getItem('streamId')).toBeNull();
+  expect(localStorage.getItem('streamId')).toBe('foreign-stream');
   expect(sessionStorage.getItem('trackerPageState')).toBeNull();
   expect(api.getOrganization).toHaveBeenCalledWith('one', expect.any(AbortSignal));
 });
@@ -44,6 +44,8 @@ test('a late response for the previous organization never restores its workspace
   rerender(page('two'));
   expect(await screen.findByText('Вторая организация · SUPER_ADMIN')).toBeInTheDocument();
   await act(async () => finish(first));
+  expect(screen.getByText('Вторая организация · SUPER_ADMIN')).toBeInTheDocument();
+  expect(sessionStorage.getItem('trackme.workspaceScope')).toBe(JSON.stringify(['owner', 'two']));
   expect(screen.queryByText('Первая организация · SUPER_ADMIN')).not.toBeInTheDocument();
 });
 

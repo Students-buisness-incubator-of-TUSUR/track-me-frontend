@@ -3,7 +3,7 @@ import { loadRegistrationRequests, resolveRegistrationRequest } from '../../serv
 import { getPrimaryRole } from '../../utils/user-role';
 
 export const RegistrationRequestsContext = createContext(null);
-export function RegistrationRequestsProvider({ user, children }) {
+export function RegistrationRequestsProvider({ user, children, onResolved, refreshKey = 0 }) {
   const enabled = getPrimaryRole(user?.roles) === 'SUPER_ADMIN' && Boolean(user?.organizationId);
   const scope = enabled ? `${user.username}:${user.organizationId}` : '';
   const organizationId = user?.organizationId;
@@ -23,7 +23,7 @@ export function RegistrationRequestsProvider({ user, children }) {
       if (generation.current === current) setState({ scope, requests: null, error: error.message || 'Не удалось загрузить заявки.', loading: false });
     }
   }, [scope, organizationId]);
-  useEffect(() => { refresh(); return () => { generation.current += 1; }; }, [refresh]);
+  useEffect(() => { refresh(); return () => { generation.current += 1; }; }, [refresh, refreshKey]);
   useEffect(() => {
     if (!scope) return undefined;
     const update = () => { if (document.visibilityState !== 'hidden') refresh(); };
@@ -39,9 +39,10 @@ export function RegistrationRequestsProvider({ user, children }) {
       if (identity.current === scope) {
         generation.current += 1; // An older concurrent refresh must not restore a processed request.
         setState(previous => ({ ...previous, loading: false, error: '', requests: (previous.requests || []).filter(item => item.id !== request.id) }));
+        onResolved?.(request, kind);
       }
     } finally { operation.current = false; }
-  }, [scope, organizationId]);
+  }, [scope, organizationId, onResolved]);
   const value = useMemo(() => ({ ...(state.scope === scope ? state : { requests: null, error: '', loading: Boolean(scope) }),
     scope, refresh, approve: request => perform('approve', request), reject: request => perform('reject', request) }), [state, scope, refresh, perform]);
   return <RegistrationRequestsContext.Provider value={value}>{children}</RegistrationRequestsContext.Provider>;

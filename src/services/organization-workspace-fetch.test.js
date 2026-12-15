@@ -8,6 +8,7 @@ import AdminStreamsPage from '../accets/admin-streams/AdminStreamsPage';
 import TrackerDirectoryPage from '../accets/list-trackers/TrackerDirectoryPage';
 import StreamSettings from '../accets/admin-streams/StreamSettings';
 import OrganizationWorkspaceContext from '../accets/organizations/OrganizationWorkspaceContext';
+import { readAllPages } from './read-all-pages';
 
 jest.mock('../utils/csrf-utils', () => ({ getCsrfConfigForFetch: () => ({ 'X-CSRF-TOKEN': 'test-token' }) }));
 jest.mock('../accets/stream-page-create/create-stream-page', () => function StreamEditor() { return <div>Редактор потока</div>; });
@@ -21,6 +22,83 @@ beforeEach(() => {
   global.fetch = jest.fn();
 });
 afterEach(() => window.history.replaceState({}, '', '/'));
+
+test('all-page consumers reuse the complete scoped collection without nested pagination', async () => {
+  fetch.mockImplementation(async url => response({ content: [{ ...own, id: `team-${new URL(url).searchParams.get('page')}` }], totalPages: 3 }));
+  const rows = await readAllPages(page => workspaceFetch(`${backendURLBackend}/api/v1/admin/team-cards?page=${page}&size=1`, post));
+  expect(rows.map(row => row.id)).toEqual(['team-0', 'team-1', 'team-2']);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test('meeting batches share one verified catalog per load and invalidate it after writes', async () => {
+  const signal = new AbortController().signal;
+  const second = { ...own, id: 'team-two' };
+  fetch.mockImplementation(async url => new URL(url).pathname.endsWith('/admin/team-cards')
+    ? response({ content: [own, second], totalPages: 1 }) : response({ content: [], totalPages: 1 }));
+  await Promise.all([own, second].map(row => workspaceFetch(`${backendURLMeeting}/api/v1/meetings?teamCardId=${row.id}`, { signal })));
+  const catalogCalls = () => fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/admin/team-cards'));
+  expect(catalogCalls()).toHaveLength(1);
+  await workspaceFetch(`${backendURLBackend}/api/v1/admin/team-card?teamCardId=${own.id}`, { method: 'PATCH', signal });
+  await workspaceFetch(`${backendURLMeeting}/api/v1/meetings?teamCardId=${own.id}`, { signal });
+  expect(catalogCalls()).toHaveLength(2);
+  window.history.replaceState({}, '', '/organizations/other/workspace/streams');
+  await expect(workspaceFetch(`${backendURLMeeting}/api/v1/meetings?teamCardId=${own.id}`, { signal })).rejects.toThrow('не относятся');
+  expect(catalogCalls()).toHaveLength(3);
+});
+
+test('verified user info is returned without a duplicate request', async () => {
+  fetch.mockResolvedValue(response(own));
+  expect(await (await workspaceFetch(`${backendURLSSO}/api/v1/users/anna/info`)).json()).toEqual(own);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test('a loaded team-list snapshot also authorizes its meeting batch without rereading the catalog', async () => {
+  const signal = new AbortController().signal;
+  fetch.mockImplementation(async url => response({ content: new URL(url).pathname.endsWith('/admin/team-cards') ? [own] : [], totalPages: 1 }));
+  await readAllPages(page => workspaceFetch(`${backendURLBackend}/api/v1/admin/team-cards?page=${page}`, { ...post, signal }));
+  await workspaceFetch(`${backendURLMeeting}/api/v1/meetings?teamCardId=${own.id}`, { signal });
+  expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/admin/team-cards'))).toHaveLength(1);
+});
+
+test.each(['list', 'preflight'])('a late %s snapshot cannot survive a concurrent catalog invalidation', async kind => {
+  const { resetWorkspaceCatalogs } = jest.requireActual('./organization-workspace-fetch');
+  const signal = new AbortController().signal;
+  let finish;
+  let catalogReads = 0;
+  fetch.mockImplementation(async url => {
+    if (!new URL(url).pathname.endsWith('/admin/team-cards')) return response({ content: [], totalPages: 1 });
+    catalogReads += 1;
+    if (catalogReads === 1) return new Promise(resolve => { finish = resolve; });
+    return response({ content: [], totalPages: 1 });
+  });
+  const url = `${backendURLMeeting}/api/v1/meetings?teamCardId=${own.id}`;
+  const pending = kind === 'list'
+    ? workspaceFetch(`${backendURLBackend}/api/v1/admin/team-cards`, { ...post, signal })
+    : workspaceFetch(url, { signal });
+  resetWorkspaceCatalogs();
+  finish(response({ content: [own], totalPages: 1 }));
+  if (kind === 'list') {
+    await pending;
+    await expect(workspaceFetch(url, { signal })).rejects.toThrow('не относятся');
+  } else await expect(pending).rejects.toThrow('не относятся');
+  expect(catalogReads).toBe(2);
+  expect(fetch.mock.calls.some(([target]) => new URL(target).pathname.endsWith('/meetings'))).toBe(false);
+});
+
+test('a report without any team grades retains a missing user grade rather than zero', async () => {
+  fetch.mockImplementation(async url => response({ content: new URL(url).pathname.endsWith('/admin/team-cards')
+    ? [own] : [{ teamId: own.id, username: own.username, averageTeamGrade: null }], totalPages: 1 }));
+  const data = await (await workspaceFetch(`${backendURLBackend}/api/v1/team-cards/reports`, post)).json();
+  expect(data.content[0].averageUserGrade).toBeNull();
+});
+
+test('empty organization workspace never offers stream creation', async () => {
+  fetch.mockResolvedValue(response({ content: [], totalPages: 1 }));
+  render(<MemoryRouter><OrganizationWorkspaceContext.Provider value={{ organization: { id: 'org-one' }, organizations: [] }}><AdminStreamsPage role="SUPER_ADMIN" /></OrganizationWorkspaceContext.Provider></MemoryRouter>);
+  expect(await screen.findByText('Пока нет потоков')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Создать первый поток' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Создать поток' })).toBeDisabled();
+});
 
 test('ordinary roles and organization catalog retain native requests exactly', async () => {
   window.history.replaceState({}, '', '/streams');

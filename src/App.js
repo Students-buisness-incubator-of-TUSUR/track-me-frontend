@@ -127,14 +127,14 @@ function ApplicationRoutes() {
                             <TrackerMeetingsPage />
                         </ProtectedRoute>
                     } />
-                    <Route path="/organizations" element={
+                    {!workspace && <Route path="/organizations" element={
                         <ProtectedRoute requiredRole="OVERLORD">
                             <ConnectedOrganizations />
                         </ProtectedRoute>
-                    } />
-                    <Route path="/organizations/:organizationId" element={
+                    } />}
+                    {!workspace && <Route path="/organizations/:organizationId" element={
                         <ProtectedRoute requiredRole="OVERLORD"><ConnectedOrganizations /></ProtectedRoute>
-                    } />
+                    } />}
                     <Route path="/meeting-create/:teamId" element={
                         <ProtectedRoute>
                             <MeetingCreatePage />

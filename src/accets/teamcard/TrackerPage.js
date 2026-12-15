@@ -1,5 +1,5 @@
 import SelectBox from '../select-box/select-box';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import AppShell from '../app-shell/AppShell';
 import { StatusLabel } from '../app-shell/TrackerIcon';
@@ -14,7 +14,7 @@ import { getStreamStatus } from '../stream-page/stream-status';
 import './TrackerPage.css';
 import { readAllPages } from '../../services/read-all-pages';
 import usePaginationScroll from '../hooks/usePaginationScroll';
-import { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
+import OrganizationWorkspaceContext, { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
 import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 
 const statuses = { OK: 'Всё хорошо', WITH_ISSUES: 'Есть проблемы', MANY_ISSUES: 'Серьёзные проблемы' };
@@ -94,6 +94,7 @@ async function loadNextMeetings(list, signal, isActive, onBatch, offset = 0) {
 
 export default function TrackerPage() {
   const user = useGetUserInfo();
+  const workspace = useContext(OrganizationWorkspaceContext);
   const role = useWorkspaceRole(getPrimaryRole(user?.roles));
   const username = user?.username || '';
   const admin = ['ADMIN', 'SUPER_ADMIN'].includes(role);
@@ -130,7 +131,7 @@ export default function TrackerPage() {
   const pageValue = Number(params.get('page') || 0);
   const page = Number.isInteger(pageValue) && pageValue >= 0 ? pageValue : 0;
   const listStart = usePaginationScroll(page, !loading && !error && loadedPage === page);
-  const legacyStream = location.pathname === '/team-cards' && !selectedTracker ? localStorage.getItem('streamId') || '' : '';
+  const legacyStream = !workspace && location.pathname === '/team-cards' && !selectedTracker ? localStorage.getItem('streamId') || '' : '';
   const selectedStream = params.get('stream') === 'all' ? '' : params.get('stream') || legacyStream;
   let orderMode = 'personal';
   if (admin && !selectedTracker && !mine) orderMode = 'all';
@@ -205,9 +206,9 @@ export default function TrackerPage() {
         return;
       }
       const list = streamPages[page];
-      const namedCards = admin ? await withTrackerNames(list, trackers) : list;
-      if (!active) return;
-      setCards(namedCards);
+      setCards(list);
+      if (admin) withTrackerNames(list, trackers).then(namedCards => { if (active) setCards(namedCards); })
+        .catch(() => { /* Missing names must not hide an already loaded team list. */ });
       setLoadedPage(page);
       setTotalPages(pages);
       setTotalElements(available.length);

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { logoutSession } from '../../services/logout-session';
 import { getPrimaryRole } from '../../utils/user-role';
@@ -111,6 +111,15 @@ export function AppHeader({
   const profileButtonRef = useRef(null);
   const mobileButtonRef = useRef(null);
   const links = navigation[workspace ? 'SUPER_ADMIN' : getPrimaryRole([role || ''])] || [];
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    const measure = () => header.style.setProperty('--tm-header-height', `${header.getBoundingClientRect().height}px`);
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(header);
+    window.addEventListener('resize', measure);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
+  }, [workspace]);
   useEffect(() => {
     const update = () => {
       return setOnline(navigator.onLine !== false);

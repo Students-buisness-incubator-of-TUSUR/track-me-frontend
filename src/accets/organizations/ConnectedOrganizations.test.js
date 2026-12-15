@@ -4,7 +4,7 @@ import '@testing-library/jest-dom';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import ConnectedOrganizations from './ConnectedOrganizations';
 import * as api from '../../services/organizations';
-import { loadRegistrationRequests } from '../../services/registration-requests';
+import { loadRegistrationRequests, resolveRegistrationRequest } from '../../services/registration-requests';
 jest.mock('../../services/registration-requests', () => ({ loadRegistrationRequests: jest.fn(async () => []), resolveRegistrationRequest: jest.fn() }));
 jest.mock('../../services/organizations');
 jest.mock('react-redux', () => ({ useSelector: selector => selector({ user: { user: { username: 'owner' } } }) }));
@@ -19,6 +19,66 @@ beforeEach(() => {
   api.listOrganizations.mockResolvedValue([organization]);
   api.getOrganization.mockResolvedValue(organization);
   api.listOrganizationUsers.mockResolvedValue([]);
+});
+
+const pendingTracker = { id: 'pending', username: 'anna', fullName: 'Анна', roles: ['TRACKER'],
+  requestedRole: 'TRACKER', organizationId: 'one', enabled: false, accountNonLocked: true };
+
+test('approving a request immediately synchronizes the already loaded member actions', async () => {
+  api.listOrganizationUsers.mockResolvedValue([pendingTracker]);
+  loadRegistrationRequests.mockResolvedValue([pendingTracker]);
+  resolveRegistrationRequest.mockResolvedValue(undefined);
+  mount('/organizations/one');
+  fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить заявку: Анна' }));
+  await screen.findByRole('button', { name: 'Заявки · 0' });
+  fireEvent.click(screen.getByRole('button', { name: 'Трекеры · 1' }));
+  fireEvent.click(await screen.findByText('Действия'));
+  expect(screen.getByRole('button', { name: 'Отключить пользователя' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Активировать пользователя' })).not.toBeInTheDocument();
+});
+
+test('a late initial member snapshot cannot undo an already approved request', async () => {
+  let finishMembers;
+  api.listOrganizationUsers.mockImplementation(() => new Promise(resolve => { finishMembers = resolve; }));
+  loadRegistrationRequests.mockResolvedValue([pendingTracker]);
+  resolveRegistrationRequest.mockResolvedValue(undefined);
+  mount('/organizations/one');
+  fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить заявку: Анна' }));
+  await screen.findByRole('button', { name: 'Заявки · 0' });
+  await act(async () => finishMembers([pendingTracker]));
+  fireEvent.click(screen.getByRole('button', { name: 'Трекеры · 1' }));
+  fireEvent.click(await screen.findByText('Действия'));
+  expect(screen.getByRole('button', { name: 'Отключить пользователя' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Активировать пользователя' })).not.toBeInTheDocument();
+});
+
+test('a late member snapshot from another organization never replaces current members', async () => {
+  let finishMembers;
+  const second = { ...organization, id: 'two', name: 'Вторая организация' };
+  api.getOrganization.mockImplementation(async id => id === 'two' ? second : organization);
+  api.listOrganizationUsers.mockImplementation(id => id === 'one'
+    ? new Promise(resolve => { finishMembers = resolve; })
+    : Promise.resolve([{ ...pendingTracker, username: 'boris', fullName: 'Борис', organizationId: 'two', roles: ['ADMIN'] }]));
+  mount('/organizations/one?tab=trackers');
+  await screen.findByRole('heading', { name: 'Университет' });
+  fireEvent.click(screen.getByRole('link', { name: 'Другая организация' }));
+  await screen.findByText('Борис');
+  await act(async () => finishMembers([pendingTracker]));
+  expect(screen.getByText('Борис')).toBeInTheDocument();
+  expect(screen.queryByText('Анна')).not.toBeInTheDocument();
+});
+
+test('activating a member refreshes pending requests as well as member state', async () => {
+  api.listOrganizationUsers.mockResolvedValue([pendingTracker]);
+  loadRegistrationRequests.mockResolvedValueOnce([pendingTracker]).mockResolvedValue([]);
+  api.setOrganizationUserEnabled.mockResolvedValue({ ...pendingTracker, enabled: true });
+  mount('/organizations/one?tab=trackers');
+  await screen.findByRole('button', { name: 'Заявки · 1' });
+  fireEvent.click(await screen.findByText('Действия'));
+  fireEvent.click(screen.getByRole('button', { name: 'Активировать пользователя' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Подтвердить' }));
+  expect(await screen.findByRole('button', { name: 'Заявки · 0' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Отключить пользователя' })).toBeInTheDocument();
 });
 
 test('real forms expose only name and optional expiration date, and refresh after create', async () => {

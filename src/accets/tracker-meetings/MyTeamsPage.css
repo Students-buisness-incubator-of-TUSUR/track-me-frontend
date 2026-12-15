@@ -92,3 +92,4 @@
   .tm-team-status { font-size: 13px; }
   .tm-hidden-streams { margin-top: 16px; }
 }
+.tm-team-status.tm-status-label::before { content: none; }

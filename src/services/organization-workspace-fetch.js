@@ -18,6 +18,39 @@ const jsonResponse = data => ({ ok: true, status: 200, redirected: false,
   headers: new Headers({ 'Content-Type': 'application/json' }),
   json: async () => data, text: async () => JSON.stringify(data) });
 
+// Reuse a verified catalog only within one cancellable page load, never across sessions.
+const teamCatalogs = new WeakMap();
+let catalogRevision = 0;
+export function resetWorkspaceCatalogs() { catalogRevision += 1; }
+
+function loadTeamCatalog(org, options) {
+  const { signal } = options;
+  const entry = { org, revision: catalogRevision, complete: true };
+  entry.index = readPages(new URL(`${backendURLBackend}/api/v1/admin/team-cards`), teamListOptions(options), org, true)
+    .then(rows => new Map(ownedRows(rows, org).map(row => [row.id, row])))
+    .catch(error => {
+      if (signal && teamCatalogs.get(signal) === entry) teamCatalogs.delete(signal);
+      throw error;
+    });
+  if (signal) teamCatalogs.set(signal, entry);
+  return entry;
+}
+
+async function teamCatalog(id, org, options) {
+  const { signal } = options;
+  if (signal?.aborted) throw new DOMException('Загрузка отменена.', 'AbortError');
+  const cached = signal && teamCatalogs.get(signal);
+  if (cached?.org === org && cached.revision === catalogRevision) {
+    const index = await cached.index;
+    if (cached.revision !== catalogRevision) return teamCatalog(id, org, options);
+    if (cached.complete || index.has(id)) return index;
+  }
+  const entry = loadTeamCatalog(org, options);
+  const result = await entry.index;
+  if (entry.revision !== catalogRevision) return teamCatalog(id, org, options);
+  return result;
+}
+
 async function readJson(response) {
   if (!response.ok || response.redirected) {
     const error = new Error(`Не удалось проверить данные организации (HTTP ${response.status}).`);
@@ -74,9 +107,9 @@ function pageResponse(rows, url) {
   const number = Math.max(0, Number(url.searchParams.get('page')) || 0);
   const size = Math.max(1, Number(url.searchParams.get('size')) || 20);
   const totalPages = Math.ceil(rows.length / size);
-  return jsonResponse({ content: rows.slice(number * size, (number + 1) * size),
+  return { ...jsonResponse({ content: rows.slice(number * size, (number + 1) * size),
     page: { number, size, totalElements: rows.length, totalPages },
-    number, size, totalElements: rows.length, totalPages, last: number + 1 >= totalPages });
+    number, size, totalElements: rows.length, totalPages, last: number + 1 >= totalPages }), allContent: rows };
 }
 
 async function entity(url, organizationId, options) {
@@ -97,7 +130,7 @@ const team = async (id, org, options, username) => {
   // The administrative single-card endpoint additionally requires the real owner username.
   const result = username
     ? await entity(`${backendURLBackend}/api/v1/admin/team-card?${new URLSearchParams({ id, username })}`, org, options)
-    : (await readPages(new URL(`${backendURLBackend}/api/v1/admin/team-cards`), teamListOptions(options), org, true)).find(item => item.id === id);
+    : (await teamCatalog(id, org, options)).get(id);
   if (!result || result.id !== id || result.organizationId !== org) throw foreign();
   return result;
 };
@@ -157,8 +190,8 @@ async function teamReports(url, options, org) {
   });
   return pageResponse(records.map(record => {
     const grades = byUser.get(record.username) || [];
-    const average = grades.length ? grades.reduce((sum, grade) => sum + grade, 0) / grades.length : 0;
-    return { ...record, averageUserGrade: Math.round((average + Number.EPSILON) * 100) / 100 };
+    const average = grades.length ? grades.reduce((sum, grade) => sum + grade, 0) / grades.length : null;
+    return { ...record, averageUserGrade: average === null ? null : Math.round((average + Number.EPSILON) * 100) / 100 };
   }), url);
 }
 
@@ -188,10 +221,20 @@ async function teamRequest({ params, method, org, options, send }) {
   return send();
 }
 
+async function collectionPage({ url, options, org, path }) {
+  const revision = catalogRevision;
+  const rows = ownedRows(await readPages(url, options, org, true), org);
+  if (path.endsWith('/team-cards') && options.signal && revision === catalogRevision) {
+    teamCatalogs.set(options.signal, { org, revision, complete: false,
+      index: Promise.resolve(new Map(rows.map(row => [row.id, row]))) });
+  }
+  return pageResponse(rows, url);
+}
+
 async function backendRequest(context) {
   const { path, method, url, params, org, options, send } = context;
   if (/^\/api\/v1\/(?:admin\/)?(?:streams|team-cards)$/.test(path) && method === 'POST') {
-    return pageResponse(ownedRows(await readPages(url, options, org, true), org), url);
+    return collectionPage(context);
   }
   if (path.startsWith('/api/v1/team-cards/reports')) return teamReports(url, options, org);
   if (path.startsWith('/api/v1/admin/reports/')) throw unavailable();
@@ -221,7 +264,8 @@ async function ssoRequest({ path, method, url, params, org, options, send }) {
   if (userMatch) {
     const username = decodeURIComponent(userMatch[1]);
     if (userMatch[2] === 'teams') return jsonResponse(await checkUserTeams(username, org, options));
-    await user(username, org, options);
+    const verifiedUser = await user(username, org, options);
+    if (userMatch[2] === 'info' && method === 'GET') return jsonResponse(verifiedUser);
     return send();
   }
   if (/^\/api\/v1\/users(?:\/(enable|disable|unlock|promote))?$/.test(path)) {
@@ -264,10 +308,13 @@ export async function workspaceFetch(input, options = {}) {
   }
   const path = url.pathname.slice(new URL(service[0]).pathname.length);
   const method = (options.method || 'GET').toUpperCase();
-  const send = () => {
+  const send = async () => {
     // A user can switch organizations while a preflight is pending.
     if (selectedWorkspaceOrganization() !== org) throw new Error('Организация изменилась. Повторите действие.');
-    return window.fetch(input, options);
+    const mutating = method !== 'GET' && method !== 'HEAD';
+    if (mutating) resetWorkspaceCatalogs();
+    try { return await window.fetch(input, options); }
+    finally { if (mutating) resetWorkspaceCatalogs(); }
   };
   const params = url.searchParams;
   const context = { path, method, url, params, org, options, send };

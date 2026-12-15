@@ -157,6 +157,23 @@ test('preserves the current stream for a legacy scoped entry but lets the user e
   await waitFor(() => expect(latestFilters().some(filter => filter.fieldName === 'streams.name')).toBe(false));
 });
 
+test('workspace ignores a legacy stream written by another organization tab', async () => {
+  localStorage.setItem('streamId', 'foreign-stream');
+  render(<MemoryRouter initialEntries={['/team-cards']}><OrganizationWorkspaceContext.Provider value={{ organization: { id: 'one' } }}><TrackerPage /></OrganizationWorkspaceContext.Provider></MemoryRouter>);
+  expect(await screen.findByRole('link', { name: 'Команда a' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(latestFilters().some(filter => filter.fieldName === 'streams.name')).toBe(false);
+});
+
+test('teams are visible even when the assigned profile never responds', async () => {
+  fetchTrackers.mockResolvedValue(response({ content: [], page: { totalPages: 1 } }));
+  fetchUserInfo.mockImplementation(() => new Promise(() => {}));
+  const { unmount } = mount();
+  expect(await screen.findByRole('link', { name: 'Команда a' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Имя не указано' })).toBeInTheDocument();
+  unmount();
+});
+
 test('uses the tracker-scoped endpoint and current user filter for a tracker', async () => {
   useGetUserInfo.mockReturnValue({ username: 'anna', roles: ['ROLE_TRACKER'] });
   mount();

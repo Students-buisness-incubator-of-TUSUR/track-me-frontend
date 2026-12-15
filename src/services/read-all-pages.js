@@ -5,6 +5,8 @@ export async function readAllPages(request) {
     const response = await request(page);
     if (!response.ok) throw new Error(`Ошибка HTTP: ${response.status}`);
     const data = await response.json();
+    // The workspace adapter has already read and verified every server page.
+    if (Array.isArray(response.allContent)) return response.allContent;
     const content = Array.isArray(data) ? data : data.content;
     if (!Array.isArray(content)) throw new Error('Некорректный ответ сервера');
     items.push(...content);

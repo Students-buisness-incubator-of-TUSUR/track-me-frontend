@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux';
 import { getOrganization, listOrganizations } from '../../services/organizations';
 import OrganizationWorkspaceContext from './OrganizationWorkspaceContext';
 import AppShell from '../app-shell/AppShell';
+import { resetWorkspaceCatalogs } from '../../services/organization-workspace-fetch';
 
 export default function OrganizationWorkspaceProvider({ organizationId, children }) {
   const user = useSelector(state => state.user.user);
@@ -11,6 +12,7 @@ export default function OrganizationWorkspaceProvider({ organizationId, children
   const [attempt, setAttempt] = useState(0);
   const scope = JSON.stringify([user?.username, organizationId]);
   useEffect(() => {
+    resetWorkspaceCatalogs();
     let active = true;
     const controller = new AbortController();
     setState(null);
@@ -23,7 +25,6 @@ export default function OrganizationWorkspaceProvider({ organizationId, children
         try {
           if (sessionStorage.getItem('trackme.workspaceScope') !== scope) {
             ['trackerPageState', 'trackme.teamGroups.collapsed'].forEach(key => sessionStorage.removeItem(key));
-            ['streamId', 'streamName', 'streamSDate', 'streamEDate'].forEach(key => localStorage.removeItem(key));
             sessionStorage.setItem('trackme.workspaceScope', scope);
           }
         } catch { /* Optional browser storage must not block opening an organization. */ }

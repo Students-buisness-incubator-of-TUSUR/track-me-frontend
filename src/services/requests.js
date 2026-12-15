@@ -216,7 +216,7 @@ export async function fetchTeams({ page, size, filters, admin = false }) {
   return response;
 }
 
-export async function fetchUserInfo({ username = null }) {
+export async function fetchUserInfo({ username = null, signal }) {
   const endpoint = username === null ?
     `${backendURLSSO}/api/v1/account/info` :
     `${backendURLSSO}/api/v1/users/${username}/info`;
@@ -224,6 +224,7 @@ export async function fetchUserInfo({ username = null }) {
     endpoint,
     {
       method: "GET",
+      signal,
       headers: {
         "Content-Type": "application/json",
         "Accept": "application/json",

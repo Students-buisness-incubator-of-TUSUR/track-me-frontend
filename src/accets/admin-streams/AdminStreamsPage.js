@@ -7,6 +7,7 @@ import AppShell from '../app-shell/AppShell';
 import { StatusLabel } from '../app-shell/TrackerIcon';
 import { fetchStreams, fetchTeams } from '../../services/requests';
 import { withTrackerNames } from '../../services/team-tracker-names';
+import { selectedWorkspaceOrganization } from '../../services/organization-workspace-fetch';
 import { backendURLBackend } from '../../services/constants';
 import { getStreamStatus } from '../stream-page/stream-status';
 import StreamPlaceholder from '../stream-page/Заглушка для потока в TrackMe.png';
@@ -66,6 +67,7 @@ function dates(stream) {
 }
 
 function rememberStream(stream) {
+  if (selectedWorkspaceOrganization()) return;
   localStorage.setItem('streamName', stream.name);
   localStorage.setItem('streamId', stream.id);
   localStorage.setItem('streamSDate', stream.startDate || '');
@@ -135,8 +137,8 @@ export default function AdminStreamsPage({ role = 'ADMIN' }) {
     if (loading) return <output className="tm-stream-grid" aria-label="Загрузка потоков">{[0, 1, 2].map(index => <div className="tm-stream-skeleton" key={index} />)}</output>;
     if (error) return <div className="tm-empty-state" role="alert"><h2>Не получилось загрузить потоки</h2><p>Проверьте соединение и попробуйте ещё раз.</p>
         <button type="button" className="tm-button tm-button-primary" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>;
-    if (!data.streams.length) return <div className="tm-empty-state"><h2>Пока нет потоков</h2><p>Создайте первый поток, чтобы добавить команды и начать работу.</p>
-        <Link className="tm-button tm-button-primary" to="/create-stream" state={teamNavigation}>Создать первый поток</Link></div>;
+    if (!data.streams.length) return <div className="tm-empty-state"><h2>Пока нет потоков</h2>{!workspace && <><p>Создайте первый поток, чтобы добавить команды и начать работу.</p>
+        <Link className="tm-button tm-button-primary" to="/create-stream" state={teamNavigation}>Создать первый поток</Link></>}</div>;
     return <>
         {filtered === null && <div className="tm-stream-load-warning" role="alert">Не удалось применить фильтр TRL: данные команд не загрузились.<button type="button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>}
         {filtered?.length === 0 && <div className="tm-empty-state"><h2>Ничего не найдено</h2><p>Измените поисковый запрос или фильтры.</p><button type="button" className="tm-button tm-button-secondary" onClick={resetFilters}>Сбросить фильтры</button></div>}
@@ -194,7 +196,10 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
     setTracker('');
     setStatus('');
     loadAdminStreams().then(async result => {
-      const teams = result.teams ? await withTrackerNames(result.teams) : null;
+      if (!active) return;
+      setData(result);
+      const streamTeams = result.teams?.filter(team => team.streams?.some(item => item.id === streamId));
+      const teams = streamTeams ? await withTrackerNames(streamTeams) : null;
       if (active) setData({ ...result, teams });
     })
       .catch(() => { if (active) setError(true); });

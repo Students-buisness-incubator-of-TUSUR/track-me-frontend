@@ -76,6 +76,13 @@ function activeTeamStatus(card) {
   return card.enabled === false ? 'CLOSED' : card.status;
 }
 
+async function loadTrackerNames(cards, trackers, isActive, onNames) {
+  try {
+    const namedCards = await withTrackerNames(cards, trackers);
+    if (isActive()) onNames(namedCards);
+  } catch { /* Missing names must not hide an already loaded team list. */ }
+}
+
 function nextMeetingLabel(date) {
   if (date === undefined) return '—';
   if (date === null) return 'Не запланирована';
@@ -207,8 +214,7 @@ export default function TrackerPage() {
       }
       const list = streamPages[page];
       setCards(list);
-      if (admin) withTrackerNames(list, trackers).then(namedCards => { if (active) setCards(namedCards); })
-        .catch(() => { /* Missing names must not hide an already loaded team list. */ });
+      if (admin) void loadTrackerNames(list, trackers, () => active, setCards);
       setLoadedPage(page);
       setTotalPages(pages);
       setTotalElements(available.length);

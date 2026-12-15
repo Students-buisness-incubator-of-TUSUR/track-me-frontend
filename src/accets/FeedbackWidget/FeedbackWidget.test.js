@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import FeedbackWidget from './FeedbackWidget';
+import { backendURLBackend } from '../../services/constants';
 
 const user = { username: 'anna', fullName: 'Анна', email: 'anna@example.com' };
 const mount = (path = '/streams') => render(<MemoryRouter initialEntries={[path]}><FeedbackWidget /></MemoryRouter>);
@@ -43,7 +44,8 @@ test('submits real field values and user contact data to the existing endpoint',
   fireEvent.click(dialog.getByRole('button', { name: 'Отправить отзыв' }));
   expect(await screen.findByRole('dialog', { name: 'Спасибо за ваш отзыв!' })).toBeInTheDocument();
   const [url, options] = fetch.mock.calls[1];
-  expect(url).toBe('https://formspree.io/f/xblyydjj');
+  expect(url).toBe(`${backendURLBackend}/feedback`);
+  expect(options.credentials).toBe('include');
   expect(options.body.get('Дизайн сервиса')).toBe('5');
   expect(options.body.get('Количество багов')).toBe('2');
   expect(options.body.get('Что не понравилось')).toBe('Скорость');

@@ -1560,20 +1560,18 @@ describe("getMeetingStatusClass default", () => {
   });
 });
 
-describe("checkMeetingCreation max meetings", () => {
-  it("blocks creation when meetings count equals max", async () => {
-    const maxMeetings = Array.from({ length: 5 }, (_, i) => ({
+describe("planned meeting count", () => {
+  it("opens the scheduler after the team reaches the planned count", async () => {
+    const plannedMeetings = Array.from({ length: 5 }, (_, i) => ({
       id: `m${i}`,
       number: String(i + 1),
       startDate: "2024-03-01T10:00:00",
       status: "COMPLETED",
     }));
-    renderTeamCard({ fetchOverrides: { meetings: maxMeetings } });
+    renderTeamCard({ fetchOverrides: { meetings: plannedMeetings } });
     await waitForLoad();
     fireEvent.click(screen.getByRole("button", { name: /запланировать/i }));
-    await waitFor(() =>
-      expect(screen.getByTestId("meeting-error")).toHaveTextContent(/максимальное количество/i)
-    );
+    expect(await screen.findByTestId("meeting-create")).toBeInTheDocument();
   });
 });
 

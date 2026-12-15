@@ -5,10 +5,9 @@
 .tm-stream-form-hint { margin: 0 0 24px; color: #726b7a; }
 .create-stream_close { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #5b5463; font-size: 24px; cursor: pointer; }
 .create-stream_cont-row { display: flex; flex-direction: column; gap: 24px; padding: 24px; border: 1px solid #e6e0ef; border-radius: 20px; background: #fff; }
-.create-stream_cont-col-left { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; width: 100%; }
-.create-stream_cont-col-left > :not(:nth-child(2)):not(:nth-child(3)) { grid-column: 1 / -1; }
+.create-stream_cont-col-left { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; }
 .create-stream_input-cont { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.create-stream_input-cont label, .tm-stream-field-label { color: #1f1b20; font-size: 14px; font-weight: 600; }
+.create-stream_input-cont label, .tm-stream-dates label > span, .tm-stream-field-label { color: #1f1b20; font-size: 14px; font-weight: 600; }
 .create-stream_input-cont small, .tm-stream-upload-placeholder small { color: #726b7a; font-size: 12px; line-height: 16px; }
 .create-stream_input-cont-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 52px; padding: 12px 16px; border: 1px solid #8c8496; border-radius: 12px; background: #fff; color: #1f1b20; font: inherit; color-scheme: light; }
 .create-stream_input-cont-input::placeholder { color: #726b7a; opacity: 1; }
@@ -42,8 +41,19 @@
 @media (max-width: 767px) {
   .create-stream_title { font-size: 26px; line-height: 32px; }
   .create-stream_cont-row { padding: 16px; gap: 20px; }
-  .create-stream_cont-col-left { grid-template-columns: minmax(0, 1fr); }
-  .create-stream_cont-col-left > * { grid-column: 1 / -1; }
   .create-stream_action-button-cont > button { flex: 1; }
 }
 
+.tm-stream-date-group,
+.tm-stream-stage { min-width: 0; margin: 0; }
+.tm-stream-date-group { padding: 0; border: 0; }
+.tm-stream-date-group > legend,
+.tm-stream-stage > legend { padding: 0; font-weight: 600; }
+.tm-stream-date-group > legend { margin-bottom: 8px; }
+.tm-stream-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.tm-stream-stage { margin-bottom: 12px; padding: 12px; border: 1px solid #e6e0ef; border-radius: 12px; }
+.tm-stream-stage > legend { margin-left: 4px; padding: 0 4px; }
+.tm-stream-stage > button { margin-top: 12px; }
+@media (max-width: 480px) {
+  .tm-stream-dates { grid-template-columns: minmax(0, 1fr); }
+}

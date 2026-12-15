@@ -353,7 +353,7 @@ jobs:
               trap '' INT TERM HUP
               set +e
               set +u
-              if [ "${deploy_verified:-false}" != true ]; then
+              if [ "${deploy_verified:-false}" != true ] && [ ! -f "${state_dir}/verified" ]; then
                 if [ "${deployment_active:-false}" = true ]; then
                   echo "::error::Deployment was not verified; restoring previous .env, images and containers" >&2
                   docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
@@ -474,9 +474,9 @@ jobs:
             verify_public 120
             wait_local frontend http://localhost:3000/ trackme-frontend
 
+            deploy_verified=true
             if [ -d "$state_dir" ]; then
               : > "$state_dir/verified" 2>/dev/null || true
             fi
-            deploy_verified=true
             discard_state_dir verified
             docker image prune -f || true

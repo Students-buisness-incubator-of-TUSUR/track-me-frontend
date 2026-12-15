@@ -6,6 +6,13 @@
 (`docker/nginx.conf`: SPA-fallback на `index.html`, долгий кеш для `/static/`, без кеша для
 `index.html` и `env-config.js`).
 
+Nginx в контейнере также **проксирует API на тот же origin**: `/backend`, `/meeting`, `/sso`,
+`/oauth2`, `/login`, `/logout`, `/csrf` и `/session` уходят в `trackme-client-gateway:8081`
+внутри compose-сети. Поэтому на стендах `REACT_APP_BACKEND_URI` должен совпадать с origin сайта
+(`https://trackme.startup-poligon.com`, для dev — `https://trackme.test.startup-poligon.com`):
+сессионная cookie остаётся host-only, а CORS и запросы к отдельному поддомену API не нужны
+(важно для работы через VPN, прокси и строгие фильтры браузера).
+
 Адрес API **не зашит в сборку**. При старте контейнера `docker/40-env-config.sh` пишет
 `/env-config.js` (`window._env_`) из переменной окружения `REACT_APP_BACKEND_URI`, а код читает его
 через `getBackendUri()` (`src/utils/runtime-env.js`). Поэтому один и тот же образ едет на dev и prod.
@@ -14,6 +21,12 @@
 docker build -t trackme-frontend .
 docker run --rm -p 3000:3000 -e REACT_APP_BACKEND_URI=http://localhost:8081 trackme-frontend
 ```
+
+(Пример выше — отдельный запуск без compose: браузер ходит в gateway напрямую. В compose
+удобнее указать origin сайта и ходить через встроенный прокси.)
+
+Шрифты Montserrat и Mulish лежат в `src/fonts/` и собираются в бандл — внешние запросы
+к `fonts.googleapis.com` не выполняются.
 
 При `npm start` используется заглушка `public/env-config.js` и значение из `.env.local`
 (fallback на `process.env.REACT_APP_BACKEND_URI`).
@@ -45,7 +58,8 @@ Prod-стенд (`~/track-me-prod`, домен `trackme.startup-poligon.com`) р
 
 Workflow прописывает `FRONTEND_IMAGE=…:vX.Y.Z` в `~/track-me-prod/.env` и пересоздаёт только
 `trackme-frontend` (`up -d --no-deps`). `REACT_APP_BACKEND_URI` берётся из того же `.env`
-(`https://api.trackme.startup-poligon.com`).
+(`https://trackme.startup-poligon.com` — same-origin прокси). Для совместимости со старым `.env`
+образ продолжает работать и с прямым адресом gateway.
 
 **Откат:** Actions → Deploy to PROD → Run workflow → `tag` = предыдущий релиз.
 

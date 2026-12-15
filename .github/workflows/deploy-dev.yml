@@ -68,13 +68,27 @@ jobs:
 
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            # Прописать образ фронтенда в .env (идемпотентно)
-            touch .env
-            sed -i '/^FRONTEND_IMAGE=/d' .env
-            echo "FRONTEND_IMAGE=$FRONTEND_IMAGE" >> .env
+            # Идемпотентно прописать образ фронтенда и same-origin адрес API в .env.
+            # Frontend-nginx проксирует /backend /meeting /sso /oauth2 /login /logout /csrf /session
+            # в gateway, поэтому браузеру не нужен отдельный api.-поддомен (важно для VPN/прокси).
+            set_env_var() {
+              key="$1"
+              value="$2"
+              touch .env
+              chmod 600 .env
+              grep -v "^${key}=" .env > .env.tmp || true
+              cp .env.tmp .env
+              rm -f .env.tmp
+              printf '%s=%s\n' "$key" "$value" >> .env
+            }
+
+            set_env_var FRONTEND_IMAGE "$FRONTEND_IMAGE"
+            set_env_var REACT_APP_BACKEND_URI "https://trackme.test.startup-poligon.com"
+            set_env_var BACKEND_URI "https://trackme.test.startup-poligon.com"
 
             docker compose pull trackme-frontend
-            docker compose up -d trackme-frontend
+            # up -d без --no-deps: gateway/backend/sso/meeting подхватят новый BACKEND_URI
+            docker compose up -d
             docker image prune -f
 
       - name: Healthcheck
@@ -89,8 +103,9 @@ jobs:
           script: |
             set -e
             for i in $(seq 1 24); do
-              if curl -sf http://localhost:3000 > /dev/null; then
-                echo "Frontend is up"
+              if curl -sf http://localhost:3000 > /dev/null \
+                 && curl -fsS http://localhost:3000/csrf | grep -q '"token"'; then
+                echo "Frontend and same-origin API proxy are up"
                 exit 0
               fi
               echo "Waiting for frontend... ($i/24)"

@@ -28,7 +28,7 @@ const MeetingCreate = ({
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState(null);
   const savingRef = useRef(false);
-  const [meetingLimit, setMeetingLimit] = useState(null);
+  const [trackingStages, setTrackingStages] = useState(null);
   const [meetingData, setMeetingData] = useState({
     number: "1",
     startDate: toLocalDateTimeInput(Date.now() + 60 * 60 * 1000)
@@ -74,7 +74,7 @@ const MeetingCreate = ({
         const teamCard = data.content.find(card => card.id === teamId);
         if (teamCard.passive && ![adminRoleName, superadminRoleName].includes(userRole)) throw new Error('Команда отчислена. Планирование недоступно.');
         const stream = teamCard.streams?.[0];
-        if (stream) setMeetingLimit(stream.meetingsCount ?? null);
+        setTrackingStages(stream?.trackingStages ?? null);
         if (stream?.endDate) {
           setStreamEndDate(stream.endDate);
           setStreamName(stream.name || 'Неизвестный поток');
@@ -134,7 +134,6 @@ const MeetingCreate = ({
     const selectedDate = new Date(meetingData.startDate);
     if (loadError) throw new Error('Не удалось проверить данные команды и лимиты. Откройте планирование ещё раз.');
     if (Number.isNaN(selectedDate.getTime()) || selectedDate <= new Date()) throw new Error('Выберите дату и время в будущем.');
-    if (meetingLimit != null && meetings.length >= meetingLimit) throw new Error('Лимит встреч в потоке исчерпан.');
 
     // Проверка 1: Поток активен
     if (!isStreamActive) {
@@ -157,7 +156,7 @@ const MeetingCreate = ({
     }
 
     // Проверка 3: Ограничение на количество встреч в неделю
-    const validation = validateMeetingWeekLimit(meetings, selectedDate, true);
+    const validation = validateMeetingWeekLimit(meetings, selectedDate, true, trackingStages);
     if (!validation.isValid) {
       throw new Error(validation.errorMessage);
     }
@@ -238,14 +237,11 @@ const MeetingCreate = ({
             </Dialog>;
   }
   const streamFinished = isStreamFinished();
-  function _renderContent() {
-    return meetingLimit ? ` из ${meetingLimit}` : '';
-  }
   function _renderContent2() {
     return streamName && <p>Поток «{streamName}»</p>;
   }
   if (created) return <Dialog title="Встреча запланирована" onClose={onClose}>
-        <div className="tm-scheduler-success"><p>Встреча {meetingData.number}{_renderContent()}</p>
+        <div className="tm-scheduler-success"><p>Встреча {meetingData.number}</p>
             <strong>{new Date(meetingData.startDate).toLocaleString('ru-RU', {
           day: 'numeric',
           month: 'long',
@@ -295,23 +291,13 @@ const MeetingCreate = ({
       }}>×</button>
                     </div>;
   }
-  function _renderContent8() {
-    return meetingLimit != null && meetings.length >= meetingLimit && <section className="tm-scheduler-limit"><h3>Лимит встреч исчерпан</h3><output>В потоке запланировано {meetings.length} из {meetingLimit} встреч. Откройте уже существующую встречу в карточке команды.</output></section>;
-  }
   function _getVariant() {
       return streamEndDate ? "Создать" : "Дождитесь загрузки данных";
     }
   function _getVariant2() {
       return !isStreamActive || streamFinished ? "Создание запрещено" : _getVariant();
     }
-  function _getVariant3() {
-      return meetingLimit != null && meetings.length >= meetingLimit ? 'Лимит встреч исчерпан' : _getVariant2();
-    }
-  function _renderContent9() {
-    return saving ? 'Создаём…' : _getVariant3();
-  }
-  const limitLabel = meetingLimit ? ` из ${meetingLimit}` : '';
-  return <Dialog title={`Запланировать встречу ${meetingData.number}${limitLabel}`} onClose={() => {
+  return <Dialog title={`Запланировать встречу ${meetingData.number}`} onClose={() => {
     if (!savingRef.current) onClose();
   }}>
           <div className="tm-scheduler" ref={popupRef}>
@@ -320,12 +306,11 @@ const MeetingCreate = ({
                 {_renderContent6()}
 
                 {_renderContent7()}
-                {_renderContent8()}
 
                 <div className="date-selection">
                     <span className="date-label">Дата и время:</span>
                     <CustomDateTimePicker inline isDateDisabled={date => {
-            return !validateMeetingWeekLimit(meetings, `${date}T12:00`, true).isValid;
+            return !validateMeetingWeekLimit(meetings, `${date}T12:00`, true, trackingStages).isValid;
           }} value={meetingData.startDate.slice(0, 16)} onChange={newValue => {
             setMeetingData(prev => {
               return {
@@ -334,12 +319,12 @@ const MeetingCreate = ({
               };
             });
             if (error) setError(null);
-          }} min={getMinDate()} max={getMaxDate()} disabled={loadError || saving || !isStreamActive || streamFinished || !streamEndDate || (meetingLimit != null && meetings.length >= meetingLimit)} />
-                    <p className="tm-scheduler-hint">Серые — прошедшие дни. Зачёркнутые — на неделе уже 2 встречи. После окончания потока планирование недоступно.</p>
+          }} min={getMinDate()} max={getMaxDate()} disabled={loadError || saving || !isStreamActive || streamFinished || !streamEndDate} />
+                    <p className="tm-scheduler-hint">Серые — прошедшие дни. Зачёркнутые — достигнут недельный лимит. Между этапами лимита нет. После окончания потока планирование недоступно.</p>
                 </div>
 
-                <button onClick={handleCreate} className="create-button" disabled={loadError || saving || !isStreamActive || streamFinished || !streamEndDate || (meetingLimit != null && meetings.length >= meetingLimit)}>
-                    {_renderContent9()}
+                <button onClick={handleCreate} className="create-button" disabled={loadError || saving || !isStreamActive || streamFinished || !streamEndDate}>
+                    {saving ? 'Создаём…' : _getVariant2()}
                 </button>
                 <button type="button" className="tm-scheduler-cancel" disabled={saving} onClick={onClose}>Отмена</button>
             </div>

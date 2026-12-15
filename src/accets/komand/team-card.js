@@ -107,7 +107,6 @@ const [isTrackerDropdownOpen, setIsTrackerDropdownOpen] = useState(false);
   const [meetingError, setMeetingError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [apiError, setApiError] = useState(null);
-  const [maxMeetingsCount, setMaxMeetingsCount] = useState(0);
   const [meetingsLoading, setMeetingsLoading] = useState(true);
   const [meetingsError, setMeetingsError] = useState("");
   const trlLevels = useMemo(() => [
@@ -117,6 +116,7 @@ const [isTrackerDropdownOpen, setIsTrackerDropdownOpen] = useState(false);
     { id: 4, label: "9-10" },
   ], []);
   const [streamInfo, setStreamInfo] = useState(null);
+  const plannedMeetingsCount = streamInfo?.meetingsCount ?? 0;
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [meetingToDelete, setMeetingToDelete] = useState(null);
   const isEditingRef = useRef(isEditing);
@@ -227,20 +227,6 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
     fetchFullName();
   }, [role, passedUsername, teamData.username]);
 
-  useEffect(() => {
-    if (streamInfo?.meetingsCount) {
-      setMaxMeetingsCount(streamInfo.meetingsCount);
-    }
-  }, [streamInfo]);
-  const checkMeetingCreation = () => {
-    if (meetings.length >= maxMeetingsCount) {
-      setMeetingError(`Невозможно создать новую встречу. Максимальное количество встреч в потоке: ${maxMeetingsCount}`);
-      setTimeout(() => setMeetingError(""), 3000); // Автоскрытие через 3 секунды
-      return false;
-    }
-    setMeetingError(""); // Сбрасываем ошибку если все ок
-    return true;
-  };
 
   const user = useGetUserInfo();
   const workspaceRole = useWorkspaceRole(getPrimaryRole(user?.roles));
@@ -753,7 +739,8 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
       const validation = validateMeetingDateChange(
         meetings,           // Все встречи
         meetingId,         // Исключаем редактируемую встречу из подсчета
-        selectedDate       // Новая дата
+        selectedDate,      // Новая дата
+        streamInfo?.trackingStages ?? teamData.streams?.[0]?.trackingStages
       );
 
       if (!validation.isValid) {
@@ -784,7 +771,8 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
       const validation = validateMeetingDateChange(
         meetingsWithoutCurrent,  // Все встречи кроме редактируемой
         null,                    // Не нужно исключать, мы уже убрали
-        isoDate                  // Новая дата
+        isoDate,                 // Новая дата
+        streamInfo?.trackingStages ?? teamData.streams?.[0]?.trackingStages
       );
 
       if (!validation.isValid) {
@@ -1263,9 +1251,8 @@ return (
                     setTimeout(() => setMeetingError(""), 3000);
                     return;
                 }
-                  if (checkMeetingCreation()) {
-                    setShowMeetingCreate(true);
-                  }
+                  setMeetingError("");
+                  setShowMeetingCreate(true);
                 }}
               >
                 Запланировать
@@ -1311,7 +1298,7 @@ return (
           <section className="team-card_summary" aria-label="Сводка команды">
             <div><span>Статус последней встречи</span><strong className={`team-card_status-value team-card_status-${latestTeamStatus}`}>{teamStatusLabels[latestTeamStatus] && <TrackerIcon name={latestTeamStatus} />}{teamStatusLabels[latestTeamStatus] || "Не указан"}</strong></div>
             <div><span>Оценка команды</span><strong className={`team-card_team-rating ${ratingClass(teamData.averageGrade)}`}>{typeof teamData.averageGrade === 'number' ? teamData.averageGrade.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</strong></div>
-            <div><span>Встречи</span><strong>{completedMeetings.length}{maxMeetingsCount > 0 ? ` из ${maxMeetingsCount}` : ""}</strong><small>состоялись</small></div>
+            <div><span>Встречи</span><strong>{completedMeetings.length}{plannedMeetingsCount > 0 ? ` из ${plannedMeetingsCount}` : ""}</strong><small>состоялись</small></div>
             <div><span>Следующая встреча</span><strong>{nextMeeting ? new Date(nextMeeting.startDate).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : "не запланирована"}</strong></div>
           </section>
           <div className="team-card_row">

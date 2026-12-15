@@ -63,8 +63,10 @@ Workflow прописывает `FRONTEND_IMAGE=…:vX.Y.Z` в `~/track-me-prod/
 
 **Откат:** Actions → Deploy to PROD → Run workflow → `tag` = предыдущий релиз.
 
-> Если откатываемый тег фронтенда ещё не содержит same-origin прокси в `docker/nginx.conf`,
-> одновременно верните в `~/track-me-prod/.env` совместимую пару
+> Same-origin на основном домене требует одновременно нового образа фронтенда с nginx-прокси
+> в `docker/nginx.conf` **и** образа SSO с меткой `net.trackme.sso.runtime-config=true`
+> (кнопки Яндекса берут gateway из `BACKEND_URI`). Если при откате или выкатке хотя бы один
+> образ старый, оставьте/верните в `~/track-me-prod/.env` совместимую пару
 > `REACT_APP_BACKEND_URI=https://api.trackme.startup-poligon.com` и
 > `BACKEND_URI=https://api.trackme.startup-poligon.com`, затем перезапустите весь compose-проект
 > (не только `trackme-frontend`) и убедитесь, что OAuth-callback соответствует выбранному

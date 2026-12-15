@@ -63,6 +63,13 @@ Workflow прописывает `FRONTEND_IMAGE=…:vX.Y.Z` в `~/track-me-prod/
 
 **Откат:** Actions → Deploy to PROD → Run workflow → `tag` = предыдущий релиз.
 
+> Если откатываемый тег фронтенда ещё не содержит same-origin прокси в `docker/nginx.conf`,
+> одновременно верните в `~/track-me-prod/.env` совместимую пару
+> `REACT_APP_BACKEND_URI=https://api.trackme.startup-poligon.com` и
+> `BACKEND_URI=https://api.trackme.startup-poligon.com`, затем перезапустите весь compose-проект
+> (не только `trackme-frontend`) и убедитесь, что OAuth-callback соответствует выбранному
+> `BACKEND_URI`. Подробнее — `docs/prod-deployment.md` в монорепо `track-me`.
+
 ## Разовая настройка GitHub
 
 - Ветка релизов — `main` (Settings → Branches → переименовать `master`; защита ветки переносится).

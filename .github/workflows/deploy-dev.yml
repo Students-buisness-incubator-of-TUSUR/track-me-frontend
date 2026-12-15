@@ -198,11 +198,11 @@ jobs:
                 echo "::error::Recovered containers do not match images snapshot in $state" >&2
                 return 1
               fi
-              if ! verify_public 45; then
-                echo "::error::Recovered configuration failed public verification; state kept in $state" >&2
+              if ! wait_local frontend http://localhost:3000/ trackme-frontend; then
+                echo "::error::Frontend failed local check during recovery from $state" >&2
                 return 1
               fi
-              echo "Recovered previous deployment from $state" >&2
+              echo "Recovered previous local deployment from $state" >&2
               return 0
             }
 
@@ -337,10 +337,17 @@ jobs:
                   echo "::error::Deployment was not verified; restoring previous .env, images and containers" >&2
                   docker compose logs --tail=50 trackme-frontend trackme-client-gateway >&2 || true
                   restore_running_images
+                  env_restored=false
                   if [ -n "${backup:-}" ] && [ -f "$backup" ]; then
-                    cp -p "$backup" .env || echo "::error::Could not restore .env from $backup" >&2
+                    if cp -p "$backup" .env; then
+                      env_restored=true
+                    else
+                      echo "::error::Could not restore .env from $backup; state kept at ${state_dir}" >&2
+                    fi
+                  else
+                    echo "::error::Backup .env not found at ${backup:-empty}; state kept at ${state_dir}" >&2
                   fi
-                  if timeout 120 docker compose up -d; then
+                  if [ "$env_restored" = true ] && timeout 120 docker compose up -d; then
                     if verify_running_images && verify_public 45; then
                       echo "Previous configuration restored and verified" >&2
                       rm -rf "$state_dir"
@@ -348,7 +355,7 @@ jobs:
                       echo "::error::Previous configuration restored, but image or public check failed; state kept at ${state_dir}" >&2
                     fi
                   else
-                    echo "::error::Rollback compose up failed; state kept at ${state_dir}" >&2
+                    echo "::error::Rollback did not complete; state kept at ${state_dir}" >&2
                     docker compose ps >&2 || true
                   fi
                 else
@@ -365,7 +372,17 @@ jobs:
 
             if [ -d "$state_dir" ]; then
               recover_unfinished_deployment "$state_dir" || exit 1
-              rm -rf "$state_dir"
+              if verify_public 45; then
+                rm -rf "$state_dir"
+              else
+                archived="${state_dir}.recovered.$(date +%Y%m%d%H%M%S)"
+                if mv "$state_dir" "$archived"; then
+                  echo "::warning::Previous local state was restored, but its public check still fails; snapshot archived at $archived; continuing with requested deployment" >&2
+                else
+                  echo "::error::Could not archive $state_dir; refusing to overwrite recovery snapshot" >&2
+                  exit 1
+                fi
+              fi
             fi
 
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin

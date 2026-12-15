@@ -74,7 +74,13 @@ export default function ConnectedOrganizations() {
       acceptMemberChange(updated);
       setRequestsRevision(value => value + 1);
     })}
-    onAssignRole={(id, member, role) => runMemberAction(member.username, async () => { const current = generation.current; const updated = await promoteOrganizationAdmin(id, member, role); if (generation.current === current) acceptMemberChange(updated); })} />
+    onAssignRole={(id, member, role) => runMemberAction(member.username, async () => {
+      const current = generation.current;
+      const updated = await promoteOrganizationAdmin(id, member, role);
+      if (generation.current !== current) return;
+      acceptMemberChange(updated);
+      setRequestsRevision(value => value + 1);
+    })} />
     {userError && <div className="tm-global-error" role="alert">{userError} <button onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>}</RegistrationRequestsProvider> :
     <OrganizationsPage apiMode organizations={data} onCreate={async draft => { const current = generation.current; const created = await createOrganization(draft); if (generation.current === current) accept(created); }} onUpdate={update} onToggle={toggle} onDelete={remove} />;
 }

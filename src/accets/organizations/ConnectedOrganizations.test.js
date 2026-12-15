@@ -119,6 +119,20 @@ test('activating a member refreshes pending requests as well as member state', a
   expect(screen.getByRole('button', { name: 'Отключить пользователя' })).toBeInTheDocument();
 });
 
+test('a confirmed admin promotion refreshes pending registration requests', async () => {
+  const admin = { ...pendingTracker, roles: ['ADMIN'], requestedRole: 'ADMIN' };
+  api.listOrganizationUsers.mockResolvedValue([admin]);
+  loadRegistrationRequests.mockResolvedValueOnce([admin]).mockResolvedValue([]);
+  api.promoteOrganizationAdmin.mockResolvedValue({ ...admin, roles: ['SUPER_ADMIN'] });
+  mount('/organizations/one?tab=administrators');
+  await screen.findByRole('button', { name: 'Заявки · 1' });
+  fireEvent.click(await screen.findByText('Действия'));
+  fireEvent.click(screen.getByRole('button', { name: 'Сделать суперадминистратором' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Назначить' }));
+  expect(await screen.findByRole('button', { name: 'Заявки · 0' })).toBeInTheDocument();
+  expect(screen.getByText('Суперадминистратор')).toBeInTheDocument();
+});
+
 test('real forms expose only name and optional expiration date, and refresh after create', async () => {
   api.createOrganization.mockResolvedValue({ ...organization, id: 'two', name: 'Новая организация' });
   mount();

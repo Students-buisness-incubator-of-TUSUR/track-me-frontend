@@ -39,7 +39,7 @@ function defaultFetch(url, options = {}) {
     return Promise.resolve(options.method === 'POST' ? { ok: true } : { ok: false, status: 404 });
   }
   if (text.includes('/api/v1/create-meeting')) return Promise.resolve(response({ id: 'created' }));
-  if (text.includes('/api/v1/update-meeting/')) return Promise.resolve(response({ id: mockRoute.meetingId, ...JSON.parse(options.body) }));
+  if (text.includes('/api/v1/update-meeting/')) return Promise.resolve(response({ ...current, id: mockRoute.meetingId, ...JSON.parse(options.body) }));
   if (text.includes('/api/v1/delete-meeting/')) return Promise.resolve({ ok: true });
   if (text.includes('/api/v1/meetings?')) return Promise.resolve(response({ content: [previous, current], page: { totalPages: 1 } }));
   return Promise.reject(new Error(`Unexpected request: ${text}`));
@@ -237,18 +237,21 @@ test('never renders a javascript room URL as a join action', async () => {
   expect(screen.queryByRole('link', { name: 'Подключиться' })).not.toBeInTheDocument();
 });
 
-test('saves a partial draft with explicit API fields without requiring a screenshot', async () => {
+test('saves a partial draft and keeps the server number after an earlier meeting is deleted', async () => {
   current = { ...current, teamStatus: null, tasksCurrentMeeting: '', tasksNextMeeting: '', recordLink: '' };
   mount();
   await loaded();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Встреча 4');
+  current = { ...current, number: '3' };
   fireEvent.change(screen.getByLabelText('Что сделано и общая информация по команде'), { target: { value: 'Промежуточный результат' } });
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
   expect(await screen.findByText('Черновик сохранён')).toBeInTheDocument();
   expect(JSON.parse(writes()[0][1].body)).toEqual({
-    number: '4', startDate: original.startDate, recordLink: '', teamStatus: null,
+    startDate: original.startDate, recordLink: '', teamStatus: null,
     tasksCurrentMeeting: '', tasksNextMeeting: 'Промежуточный результат', status: 'SCHEDULED',
   });
   expect(writes('POST')).toHaveLength(0);
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Встреча 3');
 });
 
 test('closes a complete report without a screenshot', async () => {

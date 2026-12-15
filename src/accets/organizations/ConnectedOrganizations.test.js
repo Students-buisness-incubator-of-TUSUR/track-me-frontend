@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import '@testing-library/jest-dom';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -35,6 +35,44 @@ test('approving a request immediately synchronizes the already loaded member act
   fireEvent.click(await screen.findByText('Действия'));
   expect(screen.getByRole('button', { name: 'Отключить пользователя' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Активировать пользователя' })).not.toBeInTheDocument();
+});
+
+test('a pending approval excludes member changes until its confirmed state is applied', async () => {
+  let finishApproval;
+  api.listOrganizationUsers.mockResolvedValue([pendingTracker]);
+  loadRegistrationRequests.mockResolvedValue([pendingTracker]);
+  resolveRegistrationRequest.mockImplementation(() => new Promise(resolve => { finishApproval = resolve; }));
+  api.setOrganizationUserEnabled.mockResolvedValue({ ...pendingTracker, enabled: false });
+  mount('/organizations/one');
+  fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить заявку: Анна' }));
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Разделы организации' })).getByRole('button', { name: 'Трекеры · 1' }));
+  fireEvent.click(await screen.findByText('Действия'));
+  fireEvent.click(screen.getByRole('button', { name: 'Активировать пользователя' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Подтвердить' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Дождитесь завершения предыдущего действия с этим пользователем.');
+  expect(api.setOrganizationUserEnabled).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Отмена' }));
+  await act(async () => finishApproval());
+  fireEvent.click(await screen.findByRole('button', { name: 'Отключить пользователя' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Подтвердить' }));
+  await waitFor(() => expect(api.setOrganizationUserEnabled).toHaveBeenCalledWith('one', expect.objectContaining({ username: 'anna' }), false));
+  expect(await screen.findByRole('button', { name: 'Активировать пользователя' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Отключить пользователя' })).not.toBeInTheDocument();
+});
+
+test('failed approval releases the shared member lock for a later activation', async () => {
+  api.listOrganizationUsers.mockResolvedValue([pendingTracker]);
+  loadRegistrationRequests.mockResolvedValueOnce([pendingTracker]).mockResolvedValue([]);
+  resolveRegistrationRequest.mockRejectedValue(new Error('Ошибка подтверждения'));
+  api.setOrganizationUserEnabled.mockResolvedValue({ ...pendingTracker, enabled: true });
+  mount('/organizations/one');
+  fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить заявку: Анна' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Ошибка подтверждения');
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Разделы организации' })).getByRole('button', { name: 'Трекеры · 1' }));
+  fireEvent.click(await screen.findByText('Действия'));
+  fireEvent.click(screen.getByRole('button', { name: 'Активировать пользователя' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Подтвердить' }));
+  expect(await screen.findByRole('button', { name: 'Отключить пользователя' })).toBeInTheDocument();
 });
 
 test('a late initial member snapshot cannot undo an already approved request', async () => {

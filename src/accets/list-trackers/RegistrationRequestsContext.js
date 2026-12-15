@@ -3,7 +3,7 @@ import { loadRegistrationRequests, resolveRegistrationRequest } from '../../serv
 import { getPrimaryRole } from '../../utils/user-role';
 
 export const RegistrationRequestsContext = createContext(null);
-export function RegistrationRequestsProvider({ user, children, onResolved, refreshKey = 0 }) {
+export function RegistrationRequestsProvider({ user, children, onResolved, refreshKey = 0, runMemberAction }) {
   const enabled = getPrimaryRole(user?.roles) === 'SUPER_ADMIN' && Boolean(user?.organizationId);
   const scope = enabled ? `${user.username}:${user.organizationId}` : '';
   const organizationId = user?.organizationId;
@@ -34,15 +34,19 @@ export function RegistrationRequestsProvider({ user, children, onResolved, refre
     if (operation.current) throw new Error('Дождитесь завершения предыдущего действия.');
     if (!scope || request.organizationId !== organizationId) throw new Error('Заявка относится к другой организации.');
     operation.current = true;
-    try {
+    const resolve = async () => {
       await resolveRegistrationRequest(request, kind);
       if (identity.current === scope) {
         generation.current += 1; // An older concurrent refresh must not restore a processed request.
         setState(previous => ({ ...previous, loading: false, error: '', requests: (previous.requests || []).filter(item => item.id !== request.id) }));
         onResolved?.(request, kind);
       }
+    };
+    try {
+      if (runMemberAction) await runMemberAction(request.username, resolve);
+      else await resolve();
     } finally { operation.current = false; }
-  }, [scope, organizationId, onResolved]);
+  }, [scope, organizationId, onResolved, runMemberAction]);
   const value = useMemo(() => ({ ...(state.scope === scope ? state : { requests: null, error: '', loading: Boolean(scope) }),
     scope, refresh, approve: request => perform('approve', request), reject: request => perform('reject', request) }), [state, scope, refresh, perform]);
   return <RegistrationRequestsContext.Provider value={value}>{children}</RegistrationRequestsContext.Provider>;

@@ -4,8 +4,10 @@
 был выделен в отдельный репозиторий с сохранением git-истории.
 
 Приложение общается с бэкендом **только по HTTP** через переменную окружения
-`REACT_APP_BACKEND_URI` (см. `src/services/constants.js` и `.env.local.example`). Локальной
-файловой связи с другими сервисами нет.
+`REACT_APP_BACKEND_URI` (см. `src/services/constants.js` и `.env.local.example`). В Docker-образе
+nginx проксирует API на том же origin, поэтому на стендах `REACT_APP_BACKEND_URI` равен origin
+сайта (см. `docs/deployment.md`). Локальной файловой связи с другими сервисами нет.
+Шрифты Montserrat и Mulish поставляются в `src/fonts/` и не требуют доступа к Google Fonts.
 
 ## Быстрый старт
 

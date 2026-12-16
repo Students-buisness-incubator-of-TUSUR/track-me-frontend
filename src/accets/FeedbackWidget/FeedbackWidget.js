@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import Dialog from '../app-shell/Dialog';
-import { backendURLSSO } from '../../services/constants';
+import { backendURLBackend, backendURLSSO } from '../../services/constants';
+import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
 import './FeedbackWidget.css';
 const hiddenRoutes = new Set(['/', '/login', '/register', '/login-recovery', '/login-recovery-2', '/after-login', '/admin', '/superadmin', '/social-registration', '/yandex-registration']);
 const empty = {
@@ -103,11 +104,13 @@ export default function FeedbackWidget() {
         data.append('Почта', user.email || '');
         data.append('ФИО', user.fullName || '');
       }
-      const response = await fetch('https://formspree.io/f/xblyydjj', {
+      const response = await fetch(`${backendURLBackend}/feedback`, {
         method: 'POST',
+        credentials: 'include',
         body: data,
         headers: {
-          Accept: 'application/json'
+          Accept: 'application/json',
+          ...getCsrfConfigForFetch()
         }
       });
       if (!response.ok) throw new Error('Не удалось отправить обратную связь');

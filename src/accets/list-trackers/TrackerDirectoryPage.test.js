@@ -213,3 +213,38 @@ test('offers deletion for blocked users even when their enabled flag is still tr
   const menu = await openMenu(anna.fullName);
   expect(menu.getByRole('button', { name: 'Удалить пользователя' })).toBeInTheDocument();
 });
+
+test.each([['trackers', '/list-trackers'], ['administrators', '/list-admins']])('shows the same complete blocked directory when opened from %s', async (category, path) => {
+  const blockedTracker = { ...anna, accountNonLocked: false, roles: ['TRACKER'] };
+  const blockedAdmin = { ...ivan, accountNonLocked: false, roles: ['ADMIN'] };
+  const catalog = users => async ({ page, filters }) => {
+    const locked = filters.some(filter => filter.fieldName === 'accountNonLocked' && filter.value === false);
+    return response({ content: locked ? [users[page]] : [users[0]], page: { totalPages: locked ? users.length : 1 } });
+  };
+  fetchTrackers.mockImplementation(catalog([blockedTracker]));
+  // The repeated tracker also checks deduplication across overlapping role catalogs.
+  fetchAdministrators.mockImplementation(catalog([blockedAdmin, blockedTracker]));
+  mount(path, { role: 'SUPER_ADMIN', category });
+  await screen.findByRole('link', { name: category === 'trackers' ? anna.fullName : ivan.fullName });
+  fireEvent.click(screen.getByRole('button', { name: 'Заблокированные' }));
+  expect(await screen.findByText('Показаны 1–2 из 2')).toBeInTheDocument();
+  expect(screen.getAllByRole('link', { name: anna.fullName })).toHaveLength(1);
+  expect(screen.getAllByRole('link', { name: ivan.fullName })).toHaveLength(1);
+  expect(screen.getByRole('columnheader', { name: 'Пользователь' })).toBeInTheDocument();
+  for (const fetchUsers of [fetchTrackers, fetchAdministrators]) {
+    expect(fetchUsers).toHaveBeenCalledWith(expect.objectContaining({ filters: [{ fieldName: 'accountNonLocked', type: 'EQ', value: false }] }));
+  }
+});
+
+test('does not request the administrator catalog for an administrator viewing blocked trackers', async () => {
+  mount('/list-trackers?tab=locked', { role: 'ADMIN' });
+  await screen.findByRole('link', { name: anna.fullName });
+  expect(fetchAdministrators).not.toHaveBeenCalled();
+});
+
+test('does not present a partial blocked directory as complete when one role catalog fails', async () => {
+  fetchAdministrators.mockResolvedValue({ ok: false, status: 500 });
+  mount('/list-trackers?tab=locked', { role: 'SUPER_ADMIN' });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить пользователей');
+  expect(screen.queryByRole('link', { name: anna.fullName })).not.toBeInTheDocument();
+});

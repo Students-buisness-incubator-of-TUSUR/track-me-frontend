@@ -5,7 +5,7 @@
 .tm-org-heading h1{font-size:32px;line-height:40px;margin:0 0 4px;font-weight:700}
 .tm-org-heading p{margin:0;color:#726b7a;font-size:16px;line-height:24px}
 .tm-org-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 18px;border:1px solid #8c8496;border-radius:12px;background:white;color:#1f1b20;font:600 14px/20px Montserrat,Arial,sans-serif;cursor:pointer;white-space:nowrap}
-.tm-org-primary{background:#8338eb;border-color:#8338eb;color:white}
+.tm-org-primary,.tm-shell .tm-org-primary{background:#8338eb;border-color:#8338eb;color:white}
 .tm-organizations button:disabled,.tm-org-dialog button:disabled{opacity:.55;cursor:not-allowed}
 .tm-organizations :is(button,input,select,a):focus-visible,.tm-org-dialog :is(button,input,a):focus-visible{outline:2px solid #8338eb;outline-offset:3px}
 .tm-org-filters{display:flex;gap:12px;align-items:center;margin-bottom:24px}

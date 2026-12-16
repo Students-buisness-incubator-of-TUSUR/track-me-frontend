@@ -11,23 +11,29 @@ import { readAllPages as readPages } from '../../services/read-all-pages';
 import usePaginationScroll from '../hooks/usePaginationScroll';
 import { getPrimaryRole } from '../../utils/user-role';
 import { RegistrationRequestsContext } from './RegistrationRequestsContext';
+import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 
-export async function loadDirectory(locked, category = 'trackers') {
-  const fetchUsers = category === 'administrators' ? fetchAdministrators : fetchTrackers;
+export async function loadDirectory(locked, category = 'trackers', role = 'ADMIN') {
+  const categories = locked && ['SUPER_ADMIN', 'OVERLORD'].includes(role)
+    ? ['trackers', 'administrators'] : [category];
   // ponytail: client search joins complete, paginated user/team lists for current deployment sizes.
   // Move search and team counts into a directory endpoint when those lists become large.
   const [users, teams, streams] = await Promise.allSettled([
-    readPages(async page => {
-      const response = await fetchUsers({ page, size: 100, sort: ['fullName,asc'],
-        filters: [{ fieldName: 'accountNonLocked', type: 'EQ', value: !locked }] });
-      if (response.status === 403) {
-        const error = new Error(category === 'administrators'
-          ? 'Список администраторов доступен только суперадминистратору.' : 'Нет доступа к списку пользователей.');
-        error.code = 'forbidden';
-        throw error;
-      }
-      return response;
-    }),
+    Promise.all(categories.map(async userCategory => {
+      const fetchUsers = userCategory === 'administrators' ? fetchAdministrators : fetchTrackers;
+      return readPages(async page => {
+        const response = await fetchUsers({ page, size: 100, sort: ['fullName,asc'],
+          filters: [{ fieldName: 'accountNonLocked', type: 'EQ', value: !locked }] });
+        if (response.status === 403) {
+          const error = new Error(userCategory === 'administrators'
+            ? 'Список администраторов доступен только суперадминистратору.' : 'Нет доступа к списку пользователей.');
+          error.code = 'forbidden';
+          throw error;
+        }
+        return response;
+      });
+    })).then(lists => lists.length === 1 ? lists[0] : [...new Map(lists.flat().map(user => [user.username, user])).values()]
+      .sort((a, b) => (a.fullName || a.username).localeCompare(b.fullName || b.username, 'ru'))),
     readPages(page => fetchTeams({ page, size: 100, admin: true, filters: [] })),
     readPages(page => fetchStreams({ page, size: 100, admin: true })),
   ]);
@@ -84,7 +90,7 @@ function DirectoryActionDialog({ action, actionTeams, actionError, target, candi
         {action.type === 'disable' && <p>Отключить доступ пользователя?</p>}
         {action.type === 'block' && <p>Заблокировать отключённый аккаунт?</p>}
         {action.type === 'enable' && <p>Активировать аккаунт пользователя?</p>}
-        {action.type === 'unlock' && <p>Снять блокировку? Для возобновления доступа затем активируйте пользователя во вкладке «Трекеры».</p>}
+        {action.type === 'unlock' && <p>Снять блокировку? Для возобновления доступа затем активируйте пользователя во вкладке его роли.</p>}
         {actionError && <p role="alert" className="tm-directory-error">{actionError}</p>}
         <div className="tm-directory-dialog-actions"><button type="button" className="tm-button tm-button-secondary" disabled={busy} onClick={closeAction}>Отмена</button>
           <button type="button" className="tm-button" disabled={busy || actionUnavailable(action, actionTeams, actionError, target)} onClick={submitAction}>{busy ? 'Сохраняем…' : actionLabels[action.type]}</button></div>
@@ -96,8 +102,10 @@ function DirectoryContent({ loading, error, filtered, query, streamId, onRetry, 
   if (loading) return <output className="tm-directory-state">Загружаем пользователей…</output>;
   if (error) return <div className="tm-directory-state" role="alert"><p>{error}</p><button className="tm-button" onClick={onRetry}>Повторить</button></div>;
   if (!filtered.length) return <div className="tm-directory-state"><h2>{query || streamId ? 'Ничего не найдено' : 'Пользователей пока нет'}</h2><p>{query || streamId ? 'Измените поисковый запрос или фильтр' : 'Здесь появятся трекеры'}</p></div>;
-  return <><table className="tm-directory-table"><thead><tr><th>{administrators ? 'Администратор' : 'Трекер'}</th><th>Почта</th><th>Команд</th><th><span className="tm-directory-sr">Действия</span></th></tr></thead><tbody>
-            {visible.map(user => <tr key={user.username}><td data-label="Трекер"><Link className="tm-directory-name" to={`/profile/${encodeURIComponent(user.username)}`}>{user.fullName || user.username}</Link><small>{user.username}</small>{!locked && !user.enabled && <span className="tm-directory-pending">Не активирован</span>}</td>
+  const roleLabel = administrators ? 'Администратор' : 'Трекер';
+  const userLabel = locked ? 'Пользователь' : roleLabel;
+  return <><table className="tm-directory-table"><thead><tr><th>{userLabel}</th><th>Почта</th><th>Команд</th><th><span className="tm-directory-sr">Действия</span></th></tr></thead><tbody>
+            {visible.map(user => <tr key={user.username}><td data-label={userLabel}><Link className="tm-directory-name" to={`/profile/${encodeURIComponent(user.username)}`}>{user.fullName || user.username}</Link><small>{user.username}</small>{!locked && !user.enabled && <span className="tm-directory-pending">Не активирован</span>}</td>
               <td data-label="Почта">{user.email || '—'}</td><td data-label="Команд">{data.teams ? new Set(data.teams.filter(team => team.username === user.username).map(team => team.id)).size : '—'}</td>
               <td className="tm-directory-action-cell">{canManageUser(user) && <details className="tm-directory-actions"><summary aria-label={`Действия: ${user.fullName || user.username}`}>···</summary><div>
                 <Link to={`/profile/${encodeURIComponent(user.username)}`}>Открыть профиль</Link>
@@ -153,11 +161,11 @@ export default function TrackerDirectoryPage({ role = 'ADMIN', category = 'track
     let active = true;
     setLoading(true);
     setError('');
-    loadDirectory(locked, category).then(value => { if (active) setData(value); })
+    loadDirectory(locked, category, role).then(value => { if (active) setData(value); })
       .catch(error_ => { if (active) { setData(null); setError(error_.code === 'forbidden' ? error_.message : 'Не удалось загрузить пользователей. Попробуйте ещё раз.'); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [locked, attempt, category]);
+  }, [locked, attempt, category, role]);
 
   useEffect(() => () => { generation.current += 1; }, []);
 
@@ -220,7 +228,7 @@ export default function TrackerDirectoryPage({ role = 'ADMIN', category = 'track
     const request = generation.current;
     try {
       const transferring = await executeDirectoryAction(type, user, target, candidates);
-      const fresh = await loadDirectory(locked, category).catch(() => {
+      const fresh = await loadDirectory(locked, category, role).catch(() => {
         throw new Error('Запрос отправлен, но обновить список не удалось. Закройте окно и обновите страницу.');
       });
       if (generation.current !== request) return;

@@ -1,9 +1,11 @@
 import SelectBox from '../select-box/select-box';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import AppShell from '../app-shell/AppShell';
+import { StatusLabel } from '../app-shell/TrackerIcon';
 import { useGetUserInfo } from '../../services/util';
 import { fetchStreams, fetchTrackers } from '../../services/requests';
+import { withTrackerNames } from '../../services/team-tracker-names';
 import { backendURLBackend, backendURLMeeting } from '../../services/constants';
 import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
 import { getPrimaryRole } from '../../utils/user-role';
@@ -12,6 +14,8 @@ import { getStreamStatus } from '../stream-page/stream-status';
 import './TrackerPage.css';
 import { readAllPages } from '../../services/read-all-pages';
 import usePaginationScroll from '../hooks/usePaginationScroll';
+import OrganizationWorkspaceContext, { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
+import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 
 const statuses = { OK: 'Всё хорошо', WITH_ISSUES: 'Есть проблемы', MANY_ISSUES: 'Серьёзные проблемы' };
 const streamsPerPage = 3;
@@ -68,6 +72,17 @@ function teamStatus(card) {
   return statuses[card.status] || 'Нет статуса';
 }
 
+function activeTeamStatus(card) {
+  return card.enabled === false ? 'CLOSED' : card.status;
+}
+
+async function loadTrackerNames(cards, trackers, isActive, onNames) {
+  try {
+    const namedCards = await withTrackerNames(cards, trackers);
+    if (isActive()) onNames(namedCards);
+  } catch { /* Missing names must not hide an already loaded team list. */ }
+}
+
 function nextMeetingLabel(date) {
   if (date === undefined) return '—';
   if (date === null) return 'Не запланирована';
@@ -86,7 +101,8 @@ async function loadNextMeetings(list, signal, isActive, onBatch, offset = 0) {
 
 export default function TrackerPage() {
   const user = useGetUserInfo();
-  const role = getPrimaryRole(user?.roles);
+  const workspace = useContext(OrganizationWorkspaceContext);
+  const role = useWorkspaceRole(getPrimaryRole(user?.roles));
   const username = user?.username || '';
   const admin = ['ADMIN', 'SUPER_ADMIN'].includes(role);
   const location = useLocation();
@@ -122,7 +138,7 @@ export default function TrackerPage() {
   const pageValue = Number(params.get('page') || 0);
   const page = Number.isInteger(pageValue) && pageValue >= 0 ? pageValue : 0;
   const listStart = usePaginationScroll(page, !loading && !error && loadedPage === page);
-  const legacyStream = location.pathname === '/team-cards' && !selectedTracker ? localStorage.getItem('streamId') || '' : '';
+  const legacyStream = !workspace && location.pathname === '/team-cards' && !selectedTracker ? localStorage.getItem('streamId') || '' : '';
   const selectedStream = params.get('stream') === 'all' ? '' : params.get('stream') || legacyStream;
   let orderMode = 'personal';
   if (admin && !selectedTracker && !mine) orderMode = 'all';
@@ -198,6 +214,7 @@ export default function TrackerPage() {
       }
       const list = streamPages[page];
       setCards(list);
+      if (admin) void loadTrackerNames(list, trackers, () => active, setCards);
       setLoadedPage(page);
       setTotalPages(pages);
       setTotalElements(available.length);
@@ -208,7 +225,7 @@ export default function TrackerPage() {
         dates => setNextDates(previous => ({ ...previous, ...dates })));
     }).catch(error_ => { if (active) { setError(error_.message || 'Не удалось загрузить команды'); setLoading(false); } });
     return () => { active = false; controller.abort(); };
-  }, [role, username, admin, page, filters, attempt, setParams, passive, selectedStream, streamName, catalogLoaded, streams, orderMode]);
+  }, [role, username, admin, page, filters, attempt, setParams, passive, selectedStream, streamName, catalogLoaded, streams, orderMode, trackers]);
 
   useEffect(() => {
     function refresh() { if (document.visibilityState === 'visible') setAttempt(value => value + 1); }
@@ -278,10 +295,10 @@ export default function TrackerPage() {
                 {group.stream.startDate && ` · ${shortDate(group.stream.startDate)} – ${shortDate(group.stream.endDate)}`}{finished && ' · Завершён'}</small></span>
               <span aria-hidden="true">{collapsed[group.key] ? '+' : '−'}</span></button></h2>
             {!collapsed[group.key] && <div id={`teams-${group.key}`}>
-              <table className="tm-admin-team-table" id={`teams-table-${group.key}`}><caption className="tm-admin-teams-sr">Команды потока {group.stream.name || 'Без потока'}</caption>
+              <table className={`tm-admin-team-table${admin ? ' tm-admin-team-table-with-tracker' : ''}`} id={`teams-table-${group.key}`}><caption className="tm-admin-teams-sr">Команды потока {group.stream.name || 'Без потока'}</caption>
+                <colgroup><col className="tm-admin-team-col-name" />{admin && <col className="tm-admin-team-col-tracker" />}<col className="tm-admin-team-col-status" /><col className="tm-admin-team-col-grade" /><col className="tm-admin-team-col-meetings" /><col className="tm-admin-team-col-next" /><col className="tm-admin-team-col-actions" /></colgroup>
                 <thead><tr><th scope="col">Команда</th>{admin && <th scope="col">Трекер</th>}<th scope="col">Статус последней встречи</th><th scope="col">Оценка</th><th scope="col">Встречи</th><th className="tm-admin-team-next" scope="col">Следующая встреча</th><th scope="col"><span className="tm-admin-teams-sr">Действия</span></th></tr></thead>
                 <tbody>{shown.map(card => {
-                  const tracker = trackers.find(tracker => tracker.username === card.username);
                   const state = { from: location.pathname + location.search + location.hash, returnState: location.state, page, returnCardId: card.id };
                   const date = nextDates[card.id];
                   const canEdit = !finished && (admin || (!card.passive && card.enabled !== false));
@@ -290,8 +307,8 @@ export default function TrackerPage() {
                   const editQuery = editParams.size ? '?' + editParams : '';
                   return <tr key={card.id} id={`team-${card.id}`} data-card-id={card.id}>
                     <th scope="row"><Link to={`/teamcard/${card.id}`} state={state} onClick={() => remember(card)}>{card.name}</Link></th>
-                    {admin && <td data-label="Трекер">{card.username ? <Link to={`/profile/${encodeURIComponent(card.username)}`}>{tracker?.fullName || card.username}</Link> : '—'}</td>}
-                    <td data-label="Статус последней встречи"><span className={`tm-admin-team-status tm-admin-team-status-${card.passive ? 'passive' : card.status}`}>{teamStatus(card)}</span></td>
+                    {admin && <td data-label="Трекер">{card.username ? <Link to={`/profile/${encodeURIComponent(card.username)}`}>{card.trackerFullName || 'Имя не указано'}</Link> : '—'}</td>}
+                    <td data-label="Статус последней встречи"><StatusLabel status={card.passive ? 'PASSIVE' : activeTeamStatus(card)} className={`tm-admin-team-status tm-admin-team-status-${card.passive ? 'passive' : card.status}`}>{teamStatus(card)}</StatusLabel></td>
                     <td data-label="Оценка">{card.averageGrade == null || !Number.isFinite(Number(card.averageGrade)) ? '—' : Number(card.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td data-label="Встречи">{card.meetingsCompletedCount ?? '—'}{group.stream.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
                     <td className="tm-admin-team-next" data-label="Следующая встреча">{nextMeetingLabel(date)}</td>

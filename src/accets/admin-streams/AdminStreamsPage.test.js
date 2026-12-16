@@ -2,13 +2,45 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import '@testing-library/jest-dom';
 import AdminStreamsPage, { AdminStreamPage, filterAdminStreams, loadAdminStreams, summarizeStream, streamIsFinished } from './AdminStreamsPage';
-import { fetchStreams, fetchTeams } from '../../services/requests';
+import { fetchStreams, fetchTeams, fetchUserInfo } from '../../services/requests';
 
-jest.mock('../../services/requests', () => ({ fetchStreams: jest.fn(), fetchTeams: jest.fn() }));
+jest.mock('../../services/requests', () => ({ fetchStreams: jest.fn(), fetchTeams: jest.fn(), fetchUserInfo: jest.fn() }));
 const response = data => ({ ok: true, json: async () => data });
 const stream = { id: 's', name: 'Осень', startDate: '2026-09-01', endDate: '2099-12-31', active: true, meetingsCount: 8, ntiMarkets: [] };
 
 beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); });
+
+test('stream teams can expand incrementally or all at once, collapse, and reset after filtering', async () => {
+  fetchStreams.mockResolvedValue(response({ content: [stream], page: {} }));
+  fetchTeams.mockResolvedValue(response({ content: Array.from({ length: 12 }, (_, index) => ({
+    id: `team-${index}`, name: `Команда ${index}`, streams: [stream],
+  })), page: {} }));
+  render(<MemoryRouter initialEntries={['/streams/s']}><Routes><Route path="/streams/:streamId" element={<AdminStreamPage />} /></Routes></MemoryRouter>);
+  await screen.findByRole('button', { name: 'Показать все 12 команд' });
+  expect(screen.getAllByRole('row')).toHaveLength(6);
+  fireEvent.click(screen.getByRole('button', { name: 'Показать ещё 5 команд' }));
+  expect(screen.getAllByRole('row')).toHaveLength(11);
+  fireEvent.click(screen.getByRole('button', { name: 'Свернуть' }));
+  expect(screen.getAllByRole('row')).toHaveLength(6);
+  fireEvent.click(screen.getByRole('button', { name: 'Показать все 12 команд' }));
+  expect(screen.getAllByRole('row')).toHaveLength(13);
+  expect(screen.queryByRole('button', { name: /Показать ещё/ })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Поиск по команде' }), { target: { value: 'Команда' } });
+  expect(screen.getAllByRole('row')).toHaveLength(6);
+  expect(screen.queryByRole('button', { name: 'Свернуть' })).not.toBeInTheDocument();
+});
+
+test('stream team rows and tracker filter show full names while filtering by username', async () => {
+  fetchStreams.mockResolvedValue(response({ content: [stream], page: {} }));
+  fetchTeams.mockResolvedValue(response({ content: [{ id: 'named-team', name: 'Команда', username: 'tracker-login', streams: [stream] }], page: {} }));
+  fetchUserInfo.mockResolvedValue(response({ username: 'tracker-login', fullName: 'Иван Иванов' }));
+  render(<MemoryRouter initialEntries={['/streams/s']}><Routes><Route path="/streams/:streamId" element={<AdminStreamPage />} /></Routes></MemoryRouter>);
+  expect(await screen.findByRole('cell', { name: 'Иван Иванов' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Иван Иванов' })).toHaveValue('tracker-login');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Трекер' }), { target: { value: 'tracker-login' } });
+  expect(screen.getByRole('link', { name: 'Команда', exact: true })).toBeInTheDocument();
+  expect(screen.queryByRole('cell', { name: 'tracker-login' })).not.toBeInTheDocument();
+});
 
 test.each(['ADMIN', 'SUPER_ADMIN'])('%s stream teams use rating, Russian-before-Latin names and expelled last before limiting rows', async role => {
   fetchStreams.mockResolvedValue(response({ content: [stream], page: {} }));

@@ -1,4 +1,5 @@
 import { useContext } from 'react';
+import { act } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
@@ -30,6 +31,34 @@ test('approval updates the shared count and managed list together', async () => 
   expect(screen.queryByRole('heading', { name: 'Анна' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Отменить' })).not.toBeInTheDocument();
   expect(resolveRegistrationRequest).toHaveBeenCalledWith(request, 'approve');
+});
+
+test.each(['refresh-first', 'resolve-first'])('a member-triggered refresh and another approval converge in %s order', async order => {
+  const second = { ...request, id: 'u2', username: 'boris', fullName: 'Борис' };
+  let finishRefresh;
+  let finishApproval;
+  loadRegistrationRequests.mockResolvedValueOnce([request, second])
+    .mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve; }));
+  resolveRegistrationRequest.mockImplementation(() => new Promise(resolve => { finishApproval = resolve; }));
+  function Controls() {
+    const context = useContext(RegistrationRequestsContext);
+    return <><Count /><button onClick={() => context.approve(second)}>Approve B</button></>;
+  }
+  const page = refreshKey => <RegistrationRequestsProvider user={user} refreshKey={refreshKey}><Controls /></RegistrationRequestsProvider>;
+  const { rerender } = render(page(0));
+  await screen.findByText('Ожидают: 2');
+  fireEvent.click(screen.getByRole('button', { name: 'Approve B' }));
+  rerender(page(1));
+  // The refreshed server snapshot already excludes activated A, but may still contain B.
+  if (order === 'refresh-first') {
+    await act(async () => finishRefresh([second]));
+    await act(async () => finishApproval());
+  } else {
+    await act(async () => finishApproval());
+    await act(async () => finishRefresh([second]));
+  }
+  expect(screen.getByText('Ожидают: 0')).toBeInTheDocument();
+  expect(loadRegistrationRequests).toHaveBeenCalledTimes(2);
 });
 
 test('rejection uses account blocking without offering an unsupported reason field', async () => {

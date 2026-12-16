@@ -26,6 +26,8 @@ import { getPrimaryRole } from './utils/user-role';
 import { returnTarget } from './utils/team-navigation';
 import ConnectedOrganizations from './accets/organizations/ConnectedOrganizations';
 import OrganizationIdentityContext from './accets/organizations/OrganizationIdentityContext';
+import OrganizationWorkspaceContext, { useWorkspaceRole, workspaceLocation } from './accets/organizations/OrganizationWorkspaceContext';
+import OrganizationWorkspaceProvider from './accets/organizations/OrganizationWorkspaceProvider';
 import ConnectedRegistrationRequests from './accets/list-trackers/ConnectedRegistrationRequests';
 import { RegistrationRequestsProvider } from './accets/list-trackers/RegistrationRequestsContext';
 import FeedbackWidget from "./accets/FeedbackWidget/FeedbackWidget.js";
@@ -40,39 +42,41 @@ const RoleFrontendPreview = process.env.NODE_ENV === 'development'
 
 function TeamsPage() {
     const user = useSelector(state => state.user.user);
-    return getPrimaryRole(user?.roles) === 'TRACKER' ? <MyTeamsPage /> : <TrackerPage />;
+    return useWorkspaceRole(getPrimaryRole(user?.roles)) === 'TRACKER' ? <MyTeamsPage /> : <TrackerPage />;
 }
 
 function StreamsPage() {
     const user = useSelector(state => state.user.user);
-    const role = getPrimaryRole(user?.roles);
+    const role = useWorkspaceRole(getPrimaryRole(user?.roles));
     if (role === 'OVERLORD') return <StatusPage kind="forbidden" />;
     return ['ADMIN', 'SUPER_ADMIN'].includes(role) ? <AdminStreamsPage role={role} /> : <Stream />;
 }
 
 function StreamDetailsPage() {
     const user = useSelector(state => state.user.user);
-    const role = getPrimaryRole(user?.roles);
+    const role = useWorkspaceRole(getPrimaryRole(user?.roles));
     return ['ADMIN', 'SUPER_ADMIN'].includes(role) ? <AdminStreamPage role={role} /> : <StatusPage kind="forbidden" />;
 }
 
 function TrackersPage() {
     const user = useSelector(state => state.user.user);
-    const role = getPrimaryRole(user?.roles);
+    const role = useWorkspaceRole(getPrimaryRole(user?.roles));
     if (role === 'OVERLORD') return <StatusPage kind="forbidden" />;
     return ['ADMIN', 'SUPER_ADMIN'].includes(role) ? <TrackerDirectoryPage role={role} currentUsername={user?.username} /> : <TrackerList />;
 }
 
 function AdministratorsPage() {
     const user = useSelector(state => state.user.user);
-    const role = getPrimaryRole(user?.roles);
+    const role = useWorkspaceRole(getPrimaryRole(user?.roles));
     return role === 'SUPER_ADMIN' ? <TrackerDirectoryPage role={role} category="administrators" currentUsername={user?.username} /> : <StatusPage kind="forbidden" />;
 }
 
 function StreamFormPage() {
     const user = useSelector(state => state.user.user);
-    const role = getPrimaryRole(user?.roles);
-    if (role === 'OVERLORD') return <StatusPage kind="forbidden" />;
+    const workspace = React.useContext(OrganizationWorkspaceContext);
+    const { id } = useParams();
+    const role = useWorkspaceRole(getPrimaryRole(user?.roles));
+    if (role === 'OVERLORD' || (workspace && !id)) return <StatusPage kind="forbidden" />;
     return <AppShell role={role}><CreateStream openStreamDetails={['ADMIN', 'SUPER_ADMIN'].includes(role)} /></AppShell>;
 }
 
@@ -86,7 +90,7 @@ function MeetingCreatePage() {
     const navigate = useNavigate();
     const location = useLocation();
     const user = useSelector(state => state.user.user);
-    const role = getPrimaryRole(user?.roles);
+    const role = useWorkspaceRole(getPrimaryRole(user?.roles));
     return <AppShell role={role}>
         <h1>Планирование встречи</h1>
         <MeetingCreate teamId={teamId} userRole={role} showSuccess onClose={() => navigate(
@@ -98,20 +102,24 @@ function MeetingCreatePage() {
 
 function ApplicationRoutes() {
     const identity = useSelector(state => state.user.user);
+    const workspace = React.useContext(OrganizationWorkspaceContext);
+    const scopedIdentity = React.useMemo(() => workspace
+        ? { ...identity, organizationId: workspace.organization.id, organizationName: workspace.organization.name, roles: ['SUPER_ADMIN'] }
+        : identity, [identity, workspace]);
     const { pathname } = useLocation();
     // OVERLORD has global backend access, not an implicit selected-organization workspace.
-    const unsupportedWorkspace = getPrimaryRole(identity?.roles) === 'OVERLORD' &&
+    const unsupportedWorkspace = !workspace && getPrimaryRole(identity?.roles) === 'OVERLORD' &&
         !['/', '/after-login', '/no-access'].includes(pathname) &&
         !/^\/(organizations|profile|ui-preview)(\/|$)/.test(pathname);
     return (
-            <OrganizationIdentityContext.Provider value={identity}><RegistrationRequestsProvider user={identity}><div>
+            <OrganizationIdentityContext.Provider value={scopedIdentity}><RegistrationRequestsProvider user={scopedIdentity}><div>
                 <RouteErrorBoundary>{unsupportedWorkspace ? <StatusPage kind="forbidden" /> : <Routes>
                     {process.env.NODE_ENV === 'development' && <Route path="/ui-preview/roles" element={<React.Suspense fallback={<p>Загрузка предпросмотра…</p>}><RoleFrontendPreview /></React.Suspense>} />}
                     <Route path="/yandex-registration" element={<YandexRegistration />} />
                     <Route path="/social-registration" element={<YandexRegistration />} />
                     {/* Публичные маршруты (не требуют авторизации) */}
-                    <Route path="/" element={<HomePage />} />
-                    <Route path="/after-login" element={<AfterLogin />} />
+                    <Route path="/" element={workspace ? <Navigate to="/streams" replace /> : <HomePage />} />
+                    <Route path="/after-login" element={workspace ? <Navigate to="/streams" replace /> : <AfterLogin />} />
                     
                     {/* Защищённые маршруты (требуют авторизации) */}
                     <Route path="/my-meetings" element={
@@ -119,14 +127,14 @@ function ApplicationRoutes() {
                             <TrackerMeetingsPage />
                         </ProtectedRoute>
                     } />
-                    <Route path="/organizations" element={
+                    {!workspace && <Route path="/organizations" element={
                         <ProtectedRoute requiredRole="OVERLORD">
                             <ConnectedOrganizations />
                         </ProtectedRoute>
-                    } />
-                    <Route path="/organizations/:organizationId" element={
+                    } />}
+                    {!workspace && <Route path="/organizations/:organizationId" element={
                         <ProtectedRoute requiredRole="OVERLORD"><ConnectedOrganizations /></ProtectedRoute>
-                    } />
+                    } />}
                     <Route path="/meeting-create/:teamId" element={
                         <ProtectedRoute>
                             <MeetingCreatePage />
@@ -257,7 +265,13 @@ function ApplicationRoutes() {
 }
 
 function App() {
-    const [router] = React.useState(() => createBrowserRouter([{ path: '*', element: <ApplicationRoutes /> }]));
+    const [router] = React.useState(() => {
+        const workspace = workspaceLocation(window.location.pathname);
+        // A basename keeps every existing link, detail return, and reload inside the selected organization.
+        return createBrowserRouter([{ path: '*', element: workspace
+            ? <ProtectedRoute requiredRole="OVERLORD"><OrganizationWorkspaceProvider organizationId={workspace.organizationId}><ApplicationRoutes /></OrganizationWorkspaceProvider></ProtectedRoute>
+            : <ApplicationRoutes /> }], { basename: workspace?.basename || '/' });
+    });
     return <RouterProvider router={router} />;
 }
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 import { useNavigate, useLocation } from "react-router-dom";
 import { meetingEntryState } from '../../utils/team-navigation';
 import "./meeting-card.css";
@@ -7,11 +8,10 @@ import { getCsrfConfigForFetch } from "../../utils/csrf-utils";
 import { toLocalDateTimeInput, validateMeetingWeekLimit } from "../../utils/date-utils";
 import Dialog from '../app-shell/Dialog';
 import CustomDateTimePicker from './CustomDateTimePicker';
-import { adminRoleName, superadminRoleName } from "../../services/constants";
-import { getBackendUri } from "../../utils/runtime-env";
+import { adminRoleName, superadminRoleName, backendURLBackend, backendURLMeeting } from "../../services/constants";
 import { readAllPages } from '../../services/read-all-pages';
-const backendHost = (getBackendUri() || 'http://localhost:8080') + '/meeting';
-const API_HOST = (getBackendUri() || 'http://localhost:8080') + '/backend';
+const backendHost = backendURLMeeting;
+const API_HOST = backendURLBackend;
 const MeetingCreate = ({
   onClose,
   teamId,

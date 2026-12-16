@@ -32,8 +32,16 @@
 .tm-admin-team-group h2 > button { display: flex; align-items: center; justify-content: space-between; gap: 20px; width: 100%; min-height: 88px; padding: 20px 24px; border: 0; background: #fff; color: #1f1b20; text-align: left; cursor: pointer; }
 .tm-admin-team-group h2 small { display: block; margin-top: 4px; color: #726b7a; font-size: 12px; font-weight: 400; }
 .tm-admin-team-group h2 button > span:last-child { font-size: 24px; color: #8338eb; }
-.tm-admin-team-table { width: 100%; border-collapse: collapse; text-align: left; }
-.tm-admin-team-table :is(th, td) { padding: 18px 20px; border-top: 1px solid #ede8f2; font-size: 13px; }
+.tm-admin-team-table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.tm-admin-team-col-name { width: 40%; }
+.tm-admin-team-table-with-tracker .tm-admin-team-col-name { width: 22%; }
+.tm-admin-team-col-tracker { width: 18%; }
+.tm-admin-team-col-status { width: 16%; }
+.tm-admin-team-col-grade { width: 8%; }
+.tm-admin-team-col-meetings { width: 9%; }
+.tm-admin-team-col-next { width: 15%; }
+.tm-admin-team-col-actions { width: 12%; }
+.tm-admin-team-table :is(th, td) { padding: 18px 20px; border-top: 1px solid #ede8f2; font-size: 13px; overflow-wrap: anywhere; }
 .tm-admin-team-table thead th { padding-top: 12px; padding-bottom: 12px; color: #726b7a; font-size: 12px; font-weight: 500; }
 .tm-admin-team-table tbody th { min-width: 140px; font-weight: 600; }
 .tm-admin-team-table a:hover { color: #8338eb; }
@@ -53,6 +61,12 @@
 .tm-admin-teams :is(input, select, summary, button):focus-visible { outline: 2px solid #8338eb; outline-offset: 3px; }
 @media (max-width: 1279px) { .tm-admin-team-table :is(th, td) { padding-left: 12px; padding-right: 12px; } }
 @media (max-width: 1023px) {
+  .tm-admin-team-col-name { width: 46%; }
+  .tm-admin-team-table-with-tracker .tm-admin-team-col-name { width: 26%; }
+  .tm-admin-team-col-tracker, .tm-admin-team-col-status { width: 20%; }
+  .tm-admin-team-col-meetings { width: 11%; }
+  .tm-admin-team-col-actions { width: 15%; }
+  .tm-admin-team-col-next { display: none; }
   .tm-admin-team-table .tm-admin-team-next { display: none; }
 }
 @media (max-width: 767px) {
@@ -66,6 +80,7 @@
   .tm-admin-teams-switches { display: grid; gap: 0; }
   .tm-admin-team-group h2 > button { padding: 16px; }
   .tm-admin-team-table, .tm-admin-team-table tbody, .tm-admin-team-table tr { display: block; }
+  .tm-admin-team-table colgroup { display: none; }
   .tm-admin-team-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .tm-admin-team-table tr { padding: 16px; border-top: 1px solid #e6e0ef; }
   .tm-admin-team-table tbody th { display: block; padding: 0 0 8px; border: 0; font-size: 16px; }

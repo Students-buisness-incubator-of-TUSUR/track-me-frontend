@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import StatusPage, { PageErrorBoundary, RouteErrorBoundary } from './StatusPage';
+import OrganizationWorkspaceContext from '../organizations/OrganizationWorkspaceContext';
 
 jest.mock('react-redux', () => ({ useSelector: jest.fn() }));
 jest.mock('./AppShell', () => function Shell({ children }) { return <main>{children}</main>; });
@@ -12,6 +13,12 @@ test('404 returns an authenticated tracker to the real start page', () => {
   render(<MemoryRouter><StatusPage /></MemoryRouter>);
   expect(screen.getByRole('heading', { name: 'Страница не найдена' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'На главную' })).toHaveAttribute('href', '/my-meetings');
+});
+
+test('workspace 404 returns OVERLORD to its streams instead of nested organization management', () => {
+  useSelector.mockReturnValue({ roles: ['OVERLORD'] });
+  render(<MemoryRouter basename="/organizations/one/workspace" initialEntries={['/organizations/one/workspace/missing']}><OrganizationWorkspaceContext.Provider value={{ organization: { id: 'one' } }}><StatusPage /></OrganizationWorkspaceContext.Provider></MemoryRouter>);
+  expect(screen.getByRole('link', { name: 'На главную' })).toHaveAttribute('href', '/organizations/one/workspace/streams');
 });
 test('anonymous error pages lead to SSO entry without private navigation', () => {
   useSelector.mockReturnValue(null);

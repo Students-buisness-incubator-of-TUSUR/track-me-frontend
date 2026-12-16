@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../app-shell/AppShell';
 import Dialog from '../app-shell/Dialog';
@@ -6,7 +6,9 @@ import { getPrimaryRole } from '../../utils/user-role';
 import OrganizationsPage, { OrganizationContacts } from './OrganizationsPage';
 import RegistrationRequestsPage from '../list-trackers/RegistrationRequestsPage';
 import './OrganizationDetailsPage.css';
-import OrganizationWorkspace from './OrganizationWorkspace';
+import ConnectedRegistrationRequests from '../list-trackers/ConnectedRegistrationRequests';
+import { RegistrationRequestsContext } from '../list-trackers/RegistrationRequestsContext';
+import { workspacePath } from './OrganizationWorkspaceContext';
 
 const tabs = [['requests', 'Заявки'], ['administrators', 'Администраторы'], ['trackers', 'Трекеры']];
 const dateLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value.split('-').reverse().join('.') : 'не указан';
@@ -15,7 +17,7 @@ function OrganizationHeading({ organization, apiMode, active, onOpenWorkspace, o
   const expiration = organization.registrationEnd ? `до ${dateLabel(organization.registrationEnd)}` : 'бессрочно';
   return <header className="tm-org-detail-heading"><div><div className="tm-org-detail-title"><h1>{organization.name}</h1><span className={`tm-org-detail-status${active ? ' is-active' : ''}`}>{active ? 'Активна' : 'Неактивна'}</span></div>
         {apiMode ? <p>Срок действия: {expiration}</p> : <><p>Регистрация: {dateLabel(organization.registrationStart)} – {dateLabel(organization.registrationEnd)}</p><p>{[organization.email, organization.phoneNumber].filter(Boolean).join(' · ') || 'Контакты не указаны'}</p></>}
-      </div><div className="tm-org-detail-actions">{!apiMode && <><button className="tm-org-button tm-org-primary" disabled={!onOpenWorkspace || opening} onClick={openWorkspace}>Открыть организацию</button><button className="tm-org-button" onClick={() => setContact(true)}>Связаться</button></>}<button className="tm-org-button" onClick={() => setEditing(true)}>Изменить</button></div></header>;
+      </div><div className="tm-org-detail-actions">{apiMode ? <a className="tm-org-button tm-org-primary" href={workspacePath(organization.id)}>Открыть организацию</a> : <><button className="tm-org-button tm-org-primary" disabled={!onOpenWorkspace || opening} onClick={openWorkspace}>Открыть организацию</button><button className="tm-org-button" onClick={() => setContact(true)}>Связаться</button></>}<button className="tm-org-button" onClick={() => setEditing(true)}>Изменить</button></div></header>;
 }
 
 function memberRoleLabel(role, tab) {
@@ -68,8 +70,9 @@ export default function OrganizationDetailsPage({ organization = null, requests 
   trackers = null, onUpdate, onApprove, onReject, onUndo, onAssignRole, onDelete, onToggle, deletionPreview = false,
   currentUsername = '', onOpenWorkspace, backTo = '/organizations', apiMode = false, onSetUserEnabled }) {
   const [params, setParams] = useSearchParams();
-  const visibleTabs = apiMode ? [['workspace', 'Потоки и команды'], ['administrators', 'Администраторы'], ['trackers', 'Трекеры']] : tabs;
-  const defaultTab = apiMode ? 'workspace' : 'requests';
+  const liveRequests = useContext(RegistrationRequestsContext);
+  const visibleTabs = tabs;
+  const defaultTab = 'requests';
   const tab = visibleTabs.some(([key]) => key === params.get('tab')) ? params.get('tab') : defaultTab;
   const [contact, setContact] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -81,7 +84,7 @@ export default function OrganizationDetailsPage({ organization = null, requests 
   const [notice, setNotice] = useState('');
   const operation = useRef(false);
   const members = tab === 'administrators' ? administrators : trackers;
-  const values = { requests, administrators, trackers };
+  const values = { requests: apiMode ? liveRequests?.requests : requests, administrators, trackers };
   const active = organization?.active !== false && (!organization?.registrationEnd || organization.registrationEnd >= new Date().toLocaleDateString('sv-SE'));
 
   async function openWorkspace() {
@@ -119,8 +122,7 @@ export default function OrganizationDetailsPage({ organization = null, requests 
       {workspaceError && <p className="tm-org-error" role="alert">{workspaceError}</p>}
       {notice && <output>{notice}</output>}
       <nav className="tm-directory-tabs" aria-label="Разделы организации">{visibleTabs.map(([key, label]) => <button key={key} aria-current={tab === key ? 'page' : undefined} className={tab === key ? 'is-active' : ''} onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', key); return next; })}>{label}{Array.isArray(values[key]) ? ` · ${values[key].length}` : ''}</button>)}</nav>
-      {tab === 'workspace' && <OrganizationWorkspace key={organization.id} organization={organization} />}
-      {tab === 'requests' && <><p className="tm-org-detail-info"><img src="/icons/meeting-info.svg" alt="" width="20" height="20" />Подтвердить может суперадминистратор организации или вы как оверлорд.</p><RegistrationRequestsPage key={organization.id} embedded role="OVERLORD" requests={requests} onApprove={onApprove} onReject={onReject} onUndo={onUndo} /></>}
+      {tab === 'requests' && <><p className="tm-org-detail-info"><img src="/icons/meeting-info.svg" alt="" width="20" height="20" />Подтвердить может суперадминистратор организации или вы как оверлорд.</p>{apiMode ? <ConnectedRegistrationRequests embedded /> : <RegistrationRequestsPage key={organization.id} embedded role="OVERLORD" requests={requests} onApprove={onApprove} onReject={onReject} onUndo={onUndo} />}</>}
       {['administrators', 'trackers'].includes(tab) && <div className="tm-org-panel"><OrganizationMembers members={members} tab={tab} currentUsername={currentUsername} apiMode={apiMode} onAssignRole={onAssignRole} onSetUserEnabled={onSetUserEnabled} openPromotion={openPromotion} setPromotion={setPromotion} setPromotionError={setPromotionError} /></div>}
       {contact && <OrganizationContacts organization={organization} onClose={() => setContact(false)} />}
       {editing && <OrganizationsPage apiMode={apiMode} embedded organizations={[organization]} initialEditor={organization} onUpdate={onUpdate} onToggle={onToggle} onDelete={onDelete} deletionPreview={deletionPreview} onEditorClose={() => setEditing(false)} />}

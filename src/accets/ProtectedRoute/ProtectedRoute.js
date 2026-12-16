@@ -6,6 +6,12 @@ import LoginService from '../../services/login-service';
 import { startActivitySession } from '../../services/activity-session';
 import { readSessionStatus, reportUserActivity } from '../../services/session-api';
 import { getPrimaryRole } from '../../utils/user-role';
+import { useWorkspaceRole, workspaceLocation } from '../organizations/OrganizationWorkspaceContext';
+
+function GlobalRedirect({ to }) {
+    useEffect(() => { window.location.replace(to); }, [to]);
+    return <a href={to}>Перейти ко входу</a>;
+}
 
 const ProtectedRoute = ({ children, requiredRole }) => {
     const user = useSelector(state => state.user.user);
@@ -15,6 +21,7 @@ const ProtectedRoute = ({ children, requiredRole }) => {
     const [isCheckingAuth, setIsCheckingAuth] = useState(true);
     const [verifiedUser, setVerifiedUser] = useState(null);
     const [authError, setAuthError] = useState('');
+    const workspaceRole = useWorkspaceRole(getPrimaryRole(verifiedUser?.roles));
 
     const checkAuth = useCallback(async () => {
         setIsCheckingAuth(true);
@@ -54,6 +61,7 @@ const ProtectedRoute = ({ children, requiredRole }) => {
     if (authError) return <section role="alert"><h1>Не удалось открыть раздел</h1><p>{authError}</p><button onClick={checkAuth}>Повторить</button></section>;
 
     if (!user) {
+        if (workspaceLocation(window.location.pathname)) return <GlobalRedirect to="/?sessionExpired=true" />;
         return <Navigate to="/?sessionExpired=true" replace />;
     }
 
@@ -63,9 +71,11 @@ const ProtectedRoute = ({ children, requiredRole }) => {
 
     if (requiredRole) {
         const userRoles = verifiedUser?.roles || user.roles || [];
-        const hasRequiredRole = userRoles.includes(requiredRole) || userRoles.includes(`ROLE_${requiredRole}`);
+        const hasRequiredRole = userRoles.includes(requiredRole) || userRoles.includes(`ROLE_${requiredRole}`) ||
+            (requiredRole === 'SUPER_ADMIN' && workspaceRole === 'SUPER_ADMIN');
 
         if (!hasRequiredRole) {
+            if (workspaceLocation(window.location.pathname)) return <GlobalRedirect to="/no-access" />;
             return <Navigate to="/no-access" replace />;
         }
     }

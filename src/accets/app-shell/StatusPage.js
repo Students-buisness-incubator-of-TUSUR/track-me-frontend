@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux';
 import AppShell from './AppShell';
 import { getPrimaryRole, getStartPage } from '../../utils/user-role';
 import './StatusPage.css';
+import { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
 
 const messages = {
   notFound: ['404', 'Страница не найдена', 'Возможно, ссылка устарела или в ней опечатка. Команда или встреча могли быть удалены.'],
@@ -12,9 +13,10 @@ const messages = {
 };
 export default function StatusPage({ kind = 'notFound', onRetry }) {
   const user = useSelector(state => state.user.user);
+  const role = useWorkspaceRole(getPrimaryRole(user?.roles));
   const [code, title, text] = messages[kind] || messages.notFound;
   const content = <section className="tm-status-page"><div className="tm-status-code" aria-hidden="true">{code}</div><h1>{title}</h1><p>{text}</p>
-    <div>{onRetry && <button type="button" className="tm-status-primary" onClick={onRetry}>Попробовать ещё раз</button>}<Link to={user ? getStartPage(user.roles) : '/'}>{user ? 'На главную' : 'Ко входу'}</Link></div>
+    <div>{onRetry && <button type="button" className="tm-status-primary" onClick={onRetry}>Попробовать ещё раз</button>}<Link to={user ? getStartPage([role]) : '/'}>{user ? 'На главную' : 'Ко входу'}</Link></div>
   </section>;
   return user ? <AppShell role={getPrimaryRole(user.roles)}>{content}</AppShell> : <div className="tm-status-public">{content}</div>;
 }

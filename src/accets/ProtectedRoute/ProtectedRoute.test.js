@@ -7,6 +7,7 @@ import { setUser } from '../../store/userSlice';
 
 // Import jest-dom for toBeInTheDocument
 import '@testing-library/jest-dom';
+import OrganizationWorkspaceContext from '../organizations/OrganizationWorkspaceContext';
 jest.mock('../../services/session-api', () => ({
   readSessionStatus: jest.fn(async () => ({ serverTime: Date.now(), lastActivityAt: Date.now() })),
   reportUserActivity: jest.fn(async () => ({})),
@@ -70,6 +71,25 @@ describe('ProtectedRoute', () => {
     mockGetUserInfo.mockResolvedValue(user);
     render(<ProtectedRoute>Organizations</ProtectedRoute>);
     expect(await screen.findByText('Organizations')).toBeInTheDocument();
+  });
+
+  test('OVERLORD can use superadmin screens in a verified workspace', async () => {
+    const user = { id: 1, roles: ['OVERLORD'] };
+    useSelector.mockImplementation(selector => selector({ user: { user } }));
+    mockGetUserInfo.mockResolvedValue(user);
+    render(<OrganizationWorkspaceContext.Provider value={{ organization: { id: 'one' } }}>
+      <ProtectedRoute requiredRole="SUPER_ADMIN">Organization requests</ProtectedRoute>
+    </OrganizationWorkspaceContext.Provider>);
+    expect(await screen.findByText('Organization requests')).toBeInTheDocument();
+  });
+
+  test('OVERLORD cannot use unscoped superadmin screens', async () => {
+    const user = { id: 1, roles: ['OVERLORD'] };
+    useSelector.mockImplementation(selector => selector({ user: { user } }));
+    mockGetUserInfo.mockResolvedValue(user);
+    render(<ProtectedRoute requiredRole="SUPER_ADMIN">Organization requests</ProtectedRoute>);
+    await waitFor(() => expect(Navigate).toHaveBeenCalled());
+    expect(screen.queryByText('Organization requests')).not.toBeInTheDocument();
   });
 
   test('never renders cached protected data after a failed account check', async () => {

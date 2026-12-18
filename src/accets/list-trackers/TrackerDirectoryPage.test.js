@@ -2,10 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import TrackerDirectoryPage, { loadDirectory } from './TrackerDirectoryPage';
-import { fetchAdministrators, fetchTrackers, fetchTeams, fetchStreams, fetchUserTeams } from '../../services/requests';
+import { fetchAdministrators, fetchSuperAdministrators, fetchTrackers, fetchTeams, fetchStreams, fetchUserTeams } from '../../services/requests';
+import OrganizationWorkspaceContext from '../organizations/OrganizationWorkspaceContext';
 
 jest.mock('../app-shell/AppShell', () => function Shell({ children }) { return <main>{children}</main>; });
-jest.mock('../../services/requests', () => ({ fetchAdministrators: jest.fn(), fetchTrackers: jest.fn(), fetchTeams: jest.fn(), fetchStreams: jest.fn(), fetchUserTeams: jest.fn() }));
+jest.mock('../../services/requests', () => ({ fetchAdministrators: jest.fn(), fetchSuperAdministrators: jest.fn(), fetchTrackers: jest.fn(), fetchTeams: jest.fn(), fetchStreams: jest.fn(), fetchUserTeams: jest.fn() }));
 const anna = { username: 'anna', fullName: 'Анна Смирнова', email: 'anna@example.com', enabled: true };
 const ivan = { username: 'ivan', fullName: 'Иван Петров', email: 'ivan@example.com', enabled: false };
 const response = data => ({ ok: true, json: async () => data });
@@ -169,6 +170,30 @@ async function openMenu(name) {
   return within(summary.closest('details'));
 }
 
+test.each([['ADMIN', 'Неактивированные'], ['SUPER_ADMIN', 'Заявки']])('unlock directs %s to the correct activation tab', async (role, tab) => {
+  fetchTrackers.mockResolvedValue(pageable([{ ...ivan, accountNonLocked: false, roles: ['TRACKER'] }]));
+  mount('/list-trackers?tab=locked', { role });
+  const menu = await openMenu(ivan.fullName);
+  fireEvent.click(menu.getByRole('button', { name: 'Разблокировать' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent(`во вкладке «${tab}»`);
+});
+
+test('admin can reactivate an inactive tracker outside the active directory', async () => {
+  mount();
+  await screen.findByRole('link', { name: anna.fullName });
+  fireEvent.click(screen.getByRole('button', { name: 'Неактивированные' }));
+  const menu = await openMenu(ivan.fullName);
+  expect(screen.queryByText(anna.fullName)).not.toBeInTheDocument();
+  expect(menu.getByText('Передать команды')).toBeInTheDocument();
+  expect(menu.getByText('Заблокировать')).toBeInTheDocument();
+  fireEvent.click(menu.getByRole('button', { name: 'Активировать' }));
+  fetchTrackers.mockResolvedValue(pageable([{ ...ivan, enabled: true }]));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Активировать' }));
+  await screen.findByText('Пользователей пока нет');
+  fireEvent.click(screen.getByRole('button', { name: 'Трекеры' }));
+  expect(await screen.findByRole('link', { name: ivan.fullName })).toBeInTheDocument();
+});
+
 test('uses disable for an active account and reads back the list after confirmation', async () => {
   mount();
   const menu = await openMenu(anna.fullName);
@@ -249,10 +274,41 @@ test.each([['trackers', '/list-trackers'], ['administrators', '/list-admins']])(
   expect(await screen.findByText('Показаны 1–2 из 2')).toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: anna.fullName })).toHaveLength(1);
   expect(screen.getAllByRole('link', { name: ivan.fullName })).toHaveLength(1);
+  expect(screen.getAllByRole('row')[1]).toHaveTextContent(ivan.fullName);
+  expect(fetchSuperAdministrators).not.toHaveBeenCalled();
   expect(screen.getByRole('columnheader', { name: 'Пользователь' })).toBeInTheDocument();
   for (const fetchUsers of [fetchTrackers, fetchAdministrators]) {
     expect(fetchUsers).toHaveBeenCalledWith(expect.objectContaining({ filters: [{ fieldName: 'accountNonLocked', type: 'EQ', value: false }] }));
   }
+});
+
+test('workspace groups blocked users by primary role and combines role with search', async () => {
+  const admin = { ...ivan, roles: ['ROLE_ADMIN'] };
+  const owner = { ...ivan, username: 'owner', fullName: 'Яна', roles: ['ADMIN', 'ROLE_SUPER_ADMIN'] };
+  fetchTrackers.mockResolvedValue(pageable([{ ...anna, roles: ['TRACKER'] }, admin]));
+  fetchAdministrators.mockResolvedValue(pageable([admin, { ...admin, username: 'alex', fullName: 'Алексей' }]));
+  fetchSuperAdministrators.mockResolvedValue(pageable([owner]));
+  render(<MemoryRouter initialEntries={['/list-admins?tab=locked']}>
+    <OrganizationWorkspaceContext.Provider value={{ organization: { id: 'one' } }}>
+      <TrackerDirectoryPage role="SUPER_ADMIN" category="administrators" />
+    </OrganizationWorkspaceContext.Provider>
+  </MemoryRouter>);
+  await screen.findByText('Показаны 1–4 из 4');
+  expect(screen.getAllByRole('row').slice(1).map(row => within(row.cells[0]).getByRole('link').textContent))
+    .toEqual(['Яна', 'Алексей', ivan.fullName, anna.fullName]);
+  const select = screen.getByRole('combobox', { name: 'Роль' });
+  fireEvent.click(screen.getByRole('button', { name: 'Суперадминистраторы · 1' }));
+  expect(select).toHaveValue('SUPER_ADMIN');
+  expect(screen.getByText('Показаны 1–1 из 1')).toBeInTheDocument();
+  expect(screen.getByText('Яна')).toBeInTheDocument();
+  fireEvent.change(select, { target: { value: 'ADMIN' } });
+  expect(screen.getByRole('button', { name: 'Администраторы · 2' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'иван' } });
+  expect(screen.getByText(ivan.fullName)).toBeInTheDocument();
+  expect(screen.queryByText('Алексей')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Трекеры · 0' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Сбросить' }));
+  expect(screen.getByText('Показаны 1–4 из 4')).toBeInTheDocument();
 });
 
 test('does not request the administrator catalog for an administrator viewing blocked trackers', async () => {

@@ -196,13 +196,18 @@ export default function TrackerPage() {
       const candidates = withLastMeetingStatus([...new Map(items.map(card => [card.id, card])).values()].filter(card => passive || !card.passive));
       // The server filters by the last edited report, not necessarily the latest meeting.
       const { history } = cardCache.current;
+      // A scheduled meeting may have started since this page's history was cached.
+      Object.keys(history).forEach(id => {
+        if (history[id].next && new Date(history[id].next) <= new Date()) delete history[id];
+      });
       const missing = card => !Object.hasOwn(history, card.id);
       if (status) {
         await loadNextMeetings(candidates.filter(missing), controller.signal, () => active, batch => Object.assign(history, batch));
         if (!active) return;
+        if (candidates.some(missing)) throw new Error('Не удалось загрузить встречи для фильтра по статусу. Повторите попытку.');
       }
       setSummaries({ ...history });
-      const available = status ? candidates.filter(card => (history[card.id] || card).status === status) : candidates;
+      const available = status ? candidates.filter(card => history[card.id].status === status) : candidates;
       const streamPages = paginateTrackerTeams(available, streams, todayKey(), streamsPerPage, { mode: orderMode, streamId: selectedStream });
       const pages = streamPages.length;
       if (page >= pages) {

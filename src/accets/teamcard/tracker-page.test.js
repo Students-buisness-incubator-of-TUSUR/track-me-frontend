@@ -361,6 +361,43 @@ test('reads all needed meeting pages before determining the next meeting', async
   expect(global.fetch.mock.calls.filter(([input]) => String(input).includes('/meetings?'))).toHaveLength(2);
 });
 
+test('expires cached meeting history when the scheduled next meeting has started', async () => {
+  jest.useFakeTimers({ advanceTimers: true });
+  try {
+    jest.setSystemTime(new Date('2026-11-01T10:00:00Z'));
+    let history = [{ status: 'SCHEDULED', startDate: '2026-11-01T11:00:00Z' }];
+    global.fetch.mockImplementation(input => String(input).includes('/api/v1/meetings')
+      ? Promise.resolve(response({ content: history })) : Promise.resolve(response({ content: [card('a')] })));
+    mount();
+    await screen.findByText(/1 нояб/);
+    history = [{ status: 'COMPLETED', teamStatus: 'WITH_ISSUES', startDate: '2026-11-01T11:00:00Z' }];
+    jest.setSystemTime(new Date('2026-11-01T12:00:00Z'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Показывать отчисленные команды' }));
+    expect(await screen.findByRole('cell', { name: 'Есть проблемы' })).toBeInTheDocument();
+    expect(screen.getByText('Не запланирована')).toBeInTheDocument();
+    expect(global.fetch.mock.calls.filter(([input]) => String(input).includes('/meetings?'))).toHaveLength(2);
+    expect(teamRequests()).toHaveLength(1);
+  } finally { jest.useRealTimers(); }
+});
+
+test('status filter fails visibly when any meeting history fails and recovers after retry', async () => {
+  let failed = true;
+  global.fetch.mockImplementation(input => String(input).includes('/api/v1/meetings')
+    ? Promise.resolve(failed ? { ok: false, status: 503 } : response({ content: [
+      { status: 'COMPLETED', teamStatus: 'WITH_ISSUES', startDate: '2025-11-02' },
+    ] })) : Promise.resolve(response({ content: [card('a', { status: 'OK' })] })));
+  mount('/all-team-cards?status=WITH_ISSUES');
+  const error = await screen.findByRole('alert');
+  expect(error).toHaveTextContent('Не удалось загрузить встречи для фильтра по статусу');
+  expect(screen.queryByText('Команд пока нет')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Команда a' })).not.toBeInTheDocument();
+  failed = false;
+  fireEvent.click(within(error).getByRole('button', { name: 'Повторить' }));
+  expect(await screen.findByRole('link', { name: 'Команда a' })).toBeInTheDocument();
+  expect(screen.getByRole('cell', { name: 'Есть проблемы' })).toBeInTheDocument();
+  expect(screen.getByTestId('location')).toHaveTextContent('status=WITH_ISSUES');
+});
+
 test('retries failed team loading and preserves query parameters', async () => {
   global.fetch.mockResolvedValueOnce({ ok: false, status: 500 });
   mount('/all-team-cards?q=альфа');

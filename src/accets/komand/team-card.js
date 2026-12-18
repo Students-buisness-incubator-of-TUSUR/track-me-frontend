@@ -1,6 +1,6 @@
 import { getPrimaryRole } from '../../utils/user-role';
 import { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
-import { canManageStream } from '../stream-page/stream-status';
+import { canAssignTeam } from '../stream-page/stream-status';
 import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -504,7 +504,7 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
 
           const currentTeamStreamId = teamData.streams?.[0]?.id;
           const filteredStreams = allStreams.filter(stream =>
-            canManageStream(stream, role) || stream.id === currentTeamStreamId
+            canAssignTeam(stream) || stream.id === currentTeamStreamId
           );
 
           const streamsWithNames = filteredStreams.map((s) => ({

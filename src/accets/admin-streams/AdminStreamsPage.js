@@ -10,7 +10,7 @@ import { withLastMeetingStatus } from '../../services/last-meeting-status';
 import { withTrackerNames } from '../../services/team-tracker-names';
 import { selectedWorkspaceOrganization } from '../../services/organization-workspace-fetch';
 import { backendURLBackend } from '../../services/constants';
-import { canManageStream, getStreamLifecycle } from '../stream-page/stream-status';
+import { canAssignTeam, getStreamLifecycle } from '../stream-page/stream-status';
 import { ChevronIcon } from '../app-shell/ControlIcons';
 import StreamPlaceholder from '../stream-page/Заглушка для потока в TrackMe.png';
 import './AdminStreamsPage.css';
@@ -253,7 +253,8 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
     (!tracker || team.username === tracker) && (!status || team.status === status));
   const serious = teams.filter(team => team.status === 'MANY_ISSUES' && !team.passive);
   const lifecycle = stream && getStreamLifecycle(stream);
-  const canManage = stream && canManageStream(stream, role);
+  const canAddTeam = stream && canAssignTeam(stream);
+  const canManage = role === 'SUPER_ADMIN' || canAddTeam;
   const tab = ['meetings', 'report'].includes(requestedTab) || (settings && canManage) ? requestedTab : 'teams';
   function renderStream() {
     if (error) return <div className="tm-empty-state" role="alert"><h1>Не получилось загрузить поток</h1><button className="tm-button tm-button-primary" type="button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>;
@@ -289,7 +290,7 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
 
   return <>
         <div className="tm-page-heading"><div><h1>{stream.name}</h1><p>{lifecycle.label} · {dates(stream)} · {stream.meetingsCount ?? '—'} встреч на команду</p></div>
-          {canManage && <Link className="tm-button tm-button-primary" to={`/teamcard/create?streamId=${encodeURIComponent(stream.id)}`} state={teamNavigation} onClick={() => rememberStream(stream)}>Добавить команду</Link>}</div>
+          {canAddTeam && <Link className="tm-button tm-button-primary" to={`/teamcard/create?streamId=${encodeURIComponent(stream.id)}`} state={teamNavigation} onClick={() => rememberStream(stream)}>Добавить команду</Link>}</div>
         <nav className="tm-stream-sections" aria-label="Разделы потока">
           <Link to={`/streams/${stream.id}`} aria-current={tab === 'teams' ? 'page' : undefined}>Команды{summary ? ` · ${summary.teams}` : ''}</Link>
           <Link to={`/streams/${stream.id}?tab=meetings`} aria-current={tab === 'meetings' ? 'page' : undefined}>Встречи</Link>

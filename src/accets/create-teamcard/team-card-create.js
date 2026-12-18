@@ -4,7 +4,7 @@ import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { teamReturnTarget } from '../../utils/team-navigation';
 import AppShell from '../app-shell/AppShell';
-import { canManageStream } from '../stream-page/stream-status';
+import { canAssignTeam } from '../stream-page/stream-status';
 import { fetchStreams, fetchTrackers, fetchUserInfo } from '../../services/requests';
 import { backendURLBackend } from '../../services/constants';
 import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
@@ -186,7 +186,7 @@ export default function TeamCard({
         }) : Promise.resolve([])]);
         if (request !== generation.current) return;
         const available = streamList.filter(stream =>
-          (isAdmin || stream.active === true) && canManageStream(stream, userRole));
+          (isAdmin || stream.active === true) && canAssignTeam(stream));
         setStreams(available);
         setTrackers(trackerList.filter(tracker => {
           return tracker.enabled === true;

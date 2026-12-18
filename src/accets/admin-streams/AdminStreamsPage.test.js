@@ -204,7 +204,7 @@ test('superadmin can manage completed streams', async () => {
   fetchTeams.mockResolvedValue(response({ content: [] }));
   render(<MemoryRouter initialEntries={['/streams/s']}><Routes><Route path="/streams/:streamId" element={<AdminStreamPage role="SUPER_ADMIN" />} /></Routes></MemoryRouter>);
   expect(await screen.findByRole('link', { name: 'Настройки' })).toHaveAttribute('href', '/streams/s?tab=settings');
-  expect(screen.getByRole('link', { name: 'Добавить команду' })).toHaveAttribute('href', '/teamcard/create?streamId=s');
+  expect(screen.queryByRole('link', { name: 'Добавить команду' })).not.toBeInTheDocument();
 });
 
 test('a completed stream does not offer settings or adding teams', async () => {

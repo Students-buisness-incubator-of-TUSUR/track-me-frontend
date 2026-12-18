@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../app-shell/AppShell';
 import Dialog from '../app-shell/Dialog';
-import SelectBox from '../select-box/select-box';
+import RoleFilter from './RoleFilter';
 import './TrackerDirectoryPage.css';
 import './RegistrationRequestsPage.css';
 
@@ -139,15 +139,8 @@ export default function RegistrationRequestsPage({ requests = null, onApprove, o
         <Link to="/list-trackers">Трекеры</Link><Link to="/list-admins">Администраторы</Link>
         <Link to="/list-trackers?tab=locked">Заблокированные</Link>
       </nav></>}
-      {available && <>
-        <fieldset className="tm-registration-role-filters" aria-label="Фильтр заявок по роли">
-          {filters.map(([value, label]) => <button key={value} type="button" aria-pressed={roleFilter === value}
-            className={roleFilter === value ? 'is-active' : ''} onClick={() => setRoleFilter(value)}>{label} · {countFor(value)}</button>)}
-        </fieldset>
-        <label className="tm-registration-mobile-filter">Роль заявителя<SelectBox value={roleFilter} onChange={event => setRoleFilter(event.target.value)}>
-          {filters.map(([value, label]) => <option key={value} value={value}>{label} · {countFor(value)}</option>)}
-        </SelectBox></label>
-      </>}
+      {available && <RoleFilter label="Фильтр заявок по роли" mobileLabel="Роль заявителя"
+        filters={filters} value={roleFilter} onChange={setRoleFilter} countFor={countFor} />}
       {error && !rejectedRequest && <p role="alert" className="tm-registration-error">{error}</p>}
       {notice && <output className="tm-registration-notice"><span>{notice}</span>
         {undoRequest && typeof onUndo === 'function' && <button type="button" disabled={busy} onClick={() => perform('undo', undoRequest)}>Отменить</button>}</output>}

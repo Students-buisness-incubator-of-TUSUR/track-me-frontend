@@ -11,8 +11,8 @@ export function getStreamLifecycle(stream, now = new Date()) {
     return status.key === 'active' && stream.active === false ? STATUSES.completed : status;
 }
 
-export function canManageStream(stream, role) {
-    return role === 'SUPER_ADMIN' || getStreamLifecycle(stream).key !== 'completed';
+export function canAssignTeam(stream) {
+    return getStreamLifecycle(stream).key !== 'completed';
 }
 
 export function getStreamStatus(startDate, endDate, now = new Date()) {

@@ -50,14 +50,15 @@ test('preselects an active stream from the surrounding stream page and assigns t
   expect(fetchTrackers).not.toHaveBeenCalled();
 });
 
-test.each(['ADMIN', 'SUPER_ADMIN'])('%s can select planned streams and only superadmins can select archived ones', async role => {
+test.each(['ADMIN', 'SUPER_ADMIN'])('%s can select planned streams but not archived ones', async role => {
   fetchUserInfo.mockResolvedValue(response({ ...currentUser, roles: [role] }));
   fetchStreams.mockResolvedValue(response({ content: [
     { ...stream, id: 'next', startDate: '2099-01-01', active: false },
     { ...stream, id: 'old', name: 'Архив', endDate: '2020-01-01', active: false },
   ] }));
   mount({ initialStreamId: 'old' });
-  expect(await screen.findByRole('combobox', { name: 'Поток *' })).toHaveValue(role === 'SUPER_ADMIN' ? 'old' : '');
+  expect(await screen.findByRole('combobox', { name: 'Поток *' })).toHaveValue('');
+  expect(screen.queryByRole('option', { name: 'Архив' })).not.toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'Осень' })).toHaveValue('next');
 });
 

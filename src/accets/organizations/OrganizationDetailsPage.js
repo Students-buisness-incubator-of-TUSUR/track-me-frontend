@@ -70,7 +70,8 @@ export default function OrganizationDetailsPage({ organization = null, requests 
   currentUsername = '', onOpenWorkspace, backTo = '/organizations', apiMode = false, onSetUserEnabled }) {
   const [params, setParams] = useSearchParams();
   const liveRequests = useContext(RegistrationRequestsContext);
-  const visibleTabs = tabs;
+  const disabledSuperadmins = apiMode ? administrators?.filter(member => member.enabled === false && getPrimaryRole(member.roles) === 'SUPER_ADMIN') : [];
+  const visibleTabs = disabledSuperadmins?.length ? [...tabs, ['disabled-superadmins', 'Отключённые суперадминистраторы']] : tabs;
   const defaultTab = 'requests';
   const tab = visibleTabs.some(([key]) => key === params.get('tab')) ? params.get('tab') : defaultTab;
   const [contact, setContact] = useState(false);
@@ -84,7 +85,8 @@ export default function OrganizationDetailsPage({ organization = null, requests 
   const operation = useRef(false);
   const visibleMember = member => isActiveMember(member) || (!apiMode && member.enabled == null);
   const values = { requests: apiMode ? liveRequests?.requests : requests,
-    administrators: administrators?.filter(visibleMember), trackers: trackers?.filter(visibleMember) };
+    administrators: administrators?.filter(visibleMember), trackers: trackers?.filter(visibleMember),
+    'disabled-superadmins': disabledSuperadmins };
   const members = values[tab];
   const active = organization?.active !== false && (!organization?.registrationEnd || organization.registrationEnd >= new Date().toLocaleDateString('sv-SE'));
 
@@ -124,7 +126,7 @@ export default function OrganizationDetailsPage({ organization = null, requests 
       {notice && <output>{notice}</output>}
       <nav className="tm-directory-tabs" aria-label="Разделы организации">{visibleTabs.map(([key, label]) => <button key={key} aria-current={tab === key ? 'page' : undefined} className={tab === key ? 'is-active' : ''} onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', key); return next; })}>{label}{Array.isArray(values[key]) ? ` · ${values[key].length}` : ''}</button>)}</nav>
       {tab === 'requests' && <><p className="tm-org-detail-info"><img src="/icons/meeting-info.svg" alt="" width="20" height="20" />Подтвердить может суперадминистратор организации или вы как оверлорд.</p>{apiMode ? <ConnectedRegistrationRequests embedded /> : <RegistrationRequestsPage key={organization.id} embedded role="OVERLORD" requests={requests} onApprove={onApprove} onReject={onReject} onUndo={onUndo} />}</>}
-      {['administrators', 'trackers'].includes(tab) && <div className="tm-org-panel"><OrganizationMembers members={members} currentUsername={currentUsername} apiMode={apiMode} onAssignRole={onAssignRole} onSetUserEnabled={onSetUserEnabled} openPromotion={openPromotion} setPromotion={setPromotion} setPromotionError={setPromotionError} /></div>}
+      {['administrators', 'trackers', 'disabled-superadmins'].includes(tab) && <div className="tm-org-panel"><OrganizationMembers members={members} currentUsername={currentUsername} apiMode={apiMode} onAssignRole={onAssignRole} onSetUserEnabled={onSetUserEnabled} openPromotion={openPromotion} setPromotion={setPromotion} setPromotionError={setPromotionError} /></div>}
       {contact && <OrganizationContacts organization={organization} onClose={() => setContact(false)} />}
       {editing && <OrganizationsPage apiMode={apiMode} embedded organizations={[organization]} initialEditor={organization} onUpdate={onUpdate} onToggle={onToggle} onDelete={onDelete} deletionPreview={deletionPreview} onEditorClose={() => setEditing(false)} />}
       {promotion && <PromotionDialog promotion={promotion} organization={organization} promoting={promoting} promotionError={promotionError} onSetUserEnabled={onSetUserEnabled} onAssignRole={onAssignRole} operation={operation} setPromotion={setPromotion} promote={promote} />}

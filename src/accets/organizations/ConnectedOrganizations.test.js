@@ -24,6 +24,33 @@ beforeEach(() => {
 const pendingTracker = { id: 'pending', username: 'anna', fullName: 'Анна', roles: ['TRACKER'],
   requestedRole: 'TRACKER', organizationId: 'one', enabled: false, accountNonLocked: true };
 
+test('disabled superadmins can be reactivated separately from active members and registration requests', async () => {
+  const member = { ...pendingTracker, id: 'super', username: 'super', fullName: 'Суперадминистратор', roles: ['ROLE_SUPER_ADMIN'] };
+  api.listOrganizationUsers.mockResolvedValue([member, pendingTracker]);
+  api.setOrganizationUserEnabled.mockResolvedValue({ ...member, enabled: true });
+  mount('/organizations/one?tab=administrators');
+  const disabledTab = await screen.findByRole('button', { name: 'Отключённые суперадминистраторы · 1' });
+  expect(screen.getByRole('button', { name: 'Администраторы · 0' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Трекеры · 0' })).toBeInTheDocument();
+  expect(screen.queryByText('Суперадминистратор')).not.toBeInTheDocument();
+  fireEvent.click(disabledTab);
+  fireEvent.click(screen.getByText('Действия'));
+  fireEvent.click(screen.getByRole('button', { name: 'Активировать пользователя' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Подтвердить' }));
+  await screen.findByRole('button', { name: 'Администраторы · 1' });
+  expect(api.setOrganizationUserEnabled).toHaveBeenCalledWith('one', member, true);
+  expect(screen.queryByRole('button', { name: /Отключённые суперадминистраторы/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Администраторы · 1' }));
+  expect(screen.getByText('Суперадминистратор')).toBeInTheDocument();
+});
+
+test('no separate reactivation tab is offered when only inactive trackers or administrators exist', async () => {
+  api.listOrganizationUsers.mockResolvedValue([pendingTracker, { ...pendingTracker, username: 'admin', roles: ['ADMIN'] }]);
+  mount('/organizations/one?tab=administrators');
+  await screen.findByRole('button', { name: 'Администраторы · 0' });
+  expect(screen.queryByRole('button', { name: /Отключённые суперадминистраторы/ })).not.toBeInTheDocument();
+});
+
 test('approving a request immediately synchronizes the already loaded member actions', async () => {
   api.listOrganizationUsers.mockResolvedValue([pendingTracker]);
   loadRegistrationRequests.mockResolvedValue([pendingTracker]);

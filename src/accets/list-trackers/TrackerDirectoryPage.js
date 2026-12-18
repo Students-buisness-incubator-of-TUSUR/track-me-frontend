@@ -151,14 +151,24 @@ function DirectoryContent({ loading, error, filtered, hasFilters, onRetry, data,
           <div className="tm-directory-pagination"><span>Показаны {currentPage * 16 + 1}–{Math.min((currentPage + 1) * 16, filtered.length)} из {filtered.length}</span><div><button type="button" disabled={!currentPage} onClick={() => update('page', String(currentPage - 1))}>Назад</button><span>{currentPage + 1} / {pageCount}</span><button type="button" disabled={currentPage + 1 >= pageCount} onClick={() => update('page', String(currentPage + 1))}>Далее</button></div></div></>;
 }
 
+function DirectoryTab({ to, active, onSelect, children }) {
+  if (to) return <Link to={to}>{children}</Link>;
+  return <button type="button" className={active ? 'is-active' : ''} aria-current={active ? 'page' : undefined}
+    onClick={onSelect}>{children}</button>;
+}
+
 function DirectoryTabs({ role, registrationRequests, administrators, locked, inactive, update }) {
+  const pending = registrationRequests?.requests?.length;
   return <nav className="tm-directory-tabs" aria-label="Категории пользователей">
-        {role === 'SUPER_ADMIN' && <Link to="/registration-requests">Заявки{registrationRequests?.requests?.length > 0 ? ` · ${registrationRequests.requests.length}` : ''}</Link>}
-        {administrators ? <Link to="/list-trackers">Трекеры</Link> : <button type="button" className={!locked && !inactive ? 'is-active' : ''} aria-current={!locked && !inactive ? 'page' : undefined} onClick={() => update('tab', '')}>Трекеры</button>}
-        {role === 'ADMIN' && !administrators && <button type="button" className={inactive ? 'is-active' : ''} aria-current={inactive ? 'page' : undefined} onClick={() => update('tab', 'inactive')}>Неактивированные</button>}
-        {(administrators || role === 'SUPER_ADMIN') && (administrators ? <button type="button" className={!locked ? 'is-active' : ''} aria-current={!locked ? 'page' : undefined} onClick={() => update('tab', '')}>Администраторы</button> : <Link to="/list-admins">Администраторы</Link>)}
-        <button type="button" className={locked ? 'is-active' : ''} aria-current={locked ? 'page' : undefined} onClick={() => update('tab', 'locked')}>Заблокированные</button>
-      </nav>;
+    {role === 'SUPER_ADMIN' && <Link to="/registration-requests">Заявки{pending > 0 ? ` · ${pending}` : ''}</Link>}
+    <DirectoryTab to={administrators ? '/list-trackers' : null} active={!locked && !inactive}
+      onSelect={() => update('tab', '')}>Трекеры</DirectoryTab>
+    {role === 'ADMIN' && !administrators && <DirectoryTab active={inactive}
+      onSelect={() => update('tab', 'inactive')}>Неактивированные</DirectoryTab>}
+    {(administrators || role === 'SUPER_ADMIN') && <DirectoryTab to={administrators ? null : '/list-admins'}
+      active={!locked} onSelect={() => update('tab', '')}>Администраторы</DirectoryTab>}
+    <DirectoryTab active={locked} onSelect={() => update('tab', 'locked')}>Заблокированные</DirectoryTab>
+  </nav>;
 }
 
 export default function TrackerDirectoryPage({ role = 'ADMIN', category = 'trackers', currentUsername = '' }) {

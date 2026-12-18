@@ -1,8 +1,10 @@
-import { useEffect, useCallback, useState, useMemo } from "react";
+import { useEffect, useCallback, useState, useMemo, useRef } from "react";
 import { getCsrfConfigForFetch } from "../../utils/csrf-utils";
 import { fetchUserTeams } from "../../services/requests";
 import { isValidUsername } from "../../utils/validation";
 import { getBackendUri } from "../../utils/runtime-env";
+import { isActiveMember } from "../../utils/user-role";
+import { readAllPages } from "../../services/read-all-pages";
  
 // Allowed API paths whitelist for user operations
 const ALLOWED_USER_API_PATHS = [
@@ -76,7 +78,9 @@ export function useTrackerList(endpoint) {
     return endpoint;
   };
  
+  const generation = useRef(0);
   const fetchTrackers = useCallback(async (currentPage = 0, currentSize = 16, currentShowLocked = false, hasSearchQuery = false) => {
+    const request = ++generation.current;
     try {
       // Validate endpoint
       const validEndpoint = validateTrackerEndpoint(endpoint);
@@ -105,13 +109,24 @@ export function useTrackerList(endpoint) {
       const pageForSearch = hasSearchQuery ? 0 : currentPage;
       const sizeForSearch = hasSearchQuery ? 10000 : currentSize;
  
-      const response = await fetch(`${ssoServiceUri}${validEndpoint}?page=${pageForSearch}&size=${sizeForSearch}&${sortParams}`, {
+      const requestPage = (index, size) => fetch(`${ssoServiceUri}${validEndpoint}?page=${index}&size=${size}&${sortParams}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...getCsrfConfigForFetch()},
         credentials: "include",
         body: JSON.stringify({ filters }),
       });
  
+      // SSO supports accountNonLocked but not enabled. Filter before slicing pages.
+      if (!currentShowLocked && ['/api/v1/users/trackers', '/api/v1/users/administrators'].includes(validEndpoint)) {
+        const users = (await readAllPages(index => requestPage(index, 100))).filter(isActiveMember);
+        if (generation.current !== request) return;
+        const offset = currentPage * currentSize;
+        setAllTrackers(hasSearchQuery ? users : users.slice(offset, offset + currentSize));
+        setTotalPages(hasSearchQuery ? 1 : Math.max(1, Math.ceil(users.length / currentSize)));
+        setTotalElements(users.length);
+        return;
+      }
+      const response = await requestPage(pageForSearch, sizeForSearch);
       if (!response.ok) {
         if (response.status === 401) {
           throw new Error("Ошибка авторизации! Пожалуйста, выполните вход заново.");
@@ -121,6 +136,7 @@ export function useTrackerList(endpoint) {
       }
  
       const data = await response.json();
+      if (generation.current !== request) return;
       // Безопасное логирование - объект вместо строки
       console.log("Backend response received", {
         itemCount: data?.content?.length ?? data?.length ?? 0,
@@ -155,6 +171,7 @@ export function useTrackerList(endpoint) {
         throw new Error("Неверный формат данных, полученных с сервера.");
       }
     } catch (err) {
+      if (generation.current !== request) return;
       console.error("Ошибка при загрузке пользователей:", err);
       setError(err.message);
       setAllTrackers([]);

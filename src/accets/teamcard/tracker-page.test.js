@@ -223,14 +223,14 @@ test('remembers collapsed groups and restores card navigation state', async () =
 
 test('updates search immediately, resets the page and preserves filters in pagination requests', async () => {
   global.fetch.mockImplementation(input => String(input).includes('/api/v1/meetings') ? Promise.resolve(response({ content: [] }))
-    : Promise.resolve(response({ content: paginatedCards(), page: { totalPages: 1, totalElements: 37 } })));
+    : Promise.resolve(response({ content: paginatedCards().map(team => ({ ...team, status: 'WITH_ISSUES' })), page: { totalPages: 1, totalElements: 37 } })));
   mount('/all-team-cards?status=WITH_ISSUES&page=1');
   await screen.findByRole('link', { name: 'Команда 15' });
   expect(new URL(teamRequests()[0][0]).searchParams.get('page')).toBe('0');
   fireEvent.change(screen.getByRole('searchbox', { name: 'Поиск команды' }), { target: { value: 'альфа' } });
   await waitFor(() => expect(new URL(teamRequests().at(-1)[0]).searchParams.get('page')).toBe('0'));
   expect(latestFilters()).toContainEqual({ fieldName: 'name', type: 'LIKE', value: 'альфа' });
-  expect(latestFilters()).toContainEqual({ fieldName: 'status', type: 'EQ', value: 'WITH_ISSUES' });
+  expect(screen.getByTestId('location')).toHaveTextContent('status=WITH_ISSUES');
   expect(await screen.findByRole('button', { name: 'Далее' })).toBeEnabled();
   const requestsBeforePageChange = teamRequests().length;
   fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
@@ -248,7 +248,7 @@ test('toggles complete, passive and own-team filters without dropping other filt
   await waitFor(() => expect(latestFilters().some(filter => filter.fieldName === 'passive')).toBe(false));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Только где я трекер' }));
   await waitFor(() => expect(latestFilters()).toContainEqual({ fieldName: 'username', type: 'EQ', value: 'admin' }));
-  expect(latestFilters()).toContainEqual({ fieldName: 'status', type: 'EQ', value: 'OK' });
+  expect(screen.getByTestId('location')).toHaveTextContent('status=OK');
 });
 
 test('adds market, TRL and year filters from the filter panel', async () => {
@@ -263,17 +263,36 @@ test('adds market, TRL and year filters from the filter panel', async () => {
   expect(latestFilters()).toContainEqual({ fieldName: 'readinessLevel', type: 'IN', values: ['3-5'] });
 });
 
-test('keeps completed teams read-only and distinguishes expelled and disabled teams', async () => {
+test.each(['ADMIN', 'SUPER_ADMIN', 'TRACKER'])('shows completion only in the stream heading and keeps expulsion beside the team name for %s', async role => {
+  useGetUserInfo.mockReturnValue({ ...user, roles: [role] });
   global.fetch.mockImplementation(input => String(input).includes('/api/v1/meetings') ? Promise.resolve(response({ content: [] }))
     : Promise.resolve(response({ content: [card('a', { enabled: false }), card('b', { passive: true }), card('c', { streams: [oldStream] })] })));
   mount('/all-team-cards?completed=1&passive=1');
   await screen.findByRole('link', { name: 'Команда a' });
-  expect(screen.getByText('Завершена')).toBeInTheDocument();
+  expect(screen.queryByText('Поток завершён')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /Архив.*Завершён/ })).toBeInTheDocument();
+  expect(screen.queryByText('Завершена')).not.toBeInTheDocument();
   expect(screen.getByText('Отчислена')).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Редактировать команду Команда c' })).not.toBeInTheDocument();
+  const expelledRow = screen.getByRole('row', { name: /Команда b/ });
+  expect(within(expelledRow).getByRole('cell', { name: 'Всё хорошо' })).toBeInTheDocument();
+  expect(within(expelledRow).getByRole('rowheader')).toHaveTextContent('Отчислена');
+  expect(Boolean(screen.queryByRole('link', { name: 'Редактировать команду Команда c' }))).toBe(role === 'SUPER_ADMIN');
 });
 
-test('hides expelled teams by default and mixes them into rating/name order with accurate counts when enabled', async () => {
+test('does not mark a future inactive stream or disabled card as a completed stream', async () => {
+  const future = { ...stream, id: 'future', startDate: '2098-01-01', active: false };
+  fetchStreams.mockResolvedValue(response({ content: [future], page: { totalPages: 1 } }));
+  global.fetch.mockImplementation(input => String(input).includes('/api/v1/meetings') ? Promise.resolve(response({ content: [] }))
+    : Promise.resolve(response({ content: [card('future', { streams: [future], enabled: false, status: 'WITH_ISSUES' })] })));
+  mount('/all-team-cards');
+  await screen.findByRole('link', { name: 'Команда future' });
+  expect(screen.queryByText('Поток завершён')).not.toBeInTheDocument();
+  expect(screen.getByRole('cell', { name: 'Есть проблемы' })).toBeInTheDocument();
+  expect(latestFilters().some(filter => filter.fieldName === 'streams.startDate')).toBe(false);
+  expect(latestFilters()).toContainEqual(expect.objectContaining({ fieldName: 'streams.endDate', type: 'GTE' }));
+});
+
+test('hides expelled teams by default and places them below active teams with accurate counts when enabled', async () => {
   const teams = [card('beta', { name: 'Команда Бета', averageGrade: 5 }),
     card('expelled', { name: 'Команда Отчисленная', averageGrade: 9, passive: true }),
     card('alpha', { name: 'Команда Альфа', averageGrade: 5 })];
@@ -286,9 +305,9 @@ test('hides expelled teams by default and mixes them into rating/name order with
   expect(screen.queryByRole('link', { name: 'Команда Отчисленная' })).not.toBeInTheDocument();
   fireEvent.click(toggle);
   expect(await screen.findByText('Всего команд: 3')).toBeInTheDocument();
-  expect(screen.getAllByRole('link', { name: /^Команда / }).map(link => link.textContent)).toEqual(['Команда Отчисленная', 'Команда Альфа', 'Команда Бета']);
-  expect(screen.getByText('Отчислена')).toHaveClass('tm-admin-team-status-passive');
-  expect(latestFilters()).toContainEqual({ fieldName: 'status', type: 'EQ', value: 'OK' });
+  expect(screen.getAllByRole('link', { name: /^Команда / }).map(link => link.textContent)).toEqual(['Команда Альфа', 'Команда Бета', 'Команда Отчисленная']);
+  expect(screen.getByText('Отчислена')).toHaveClass('tm-team-lifecycle');
+  expect(screen.getByTestId('location')).toHaveTextContent('status=OK');
   expect(latestFilters()).toContainEqual({ fieldName: 'name', type: 'LIKE', value: 'Команда' });
   fireEvent.click(toggle);
   expect(await screen.findByText('Всего команд: 2')).toBeInTheDocument();
@@ -352,12 +371,18 @@ test('retries failed team loading and preserves query parameters', async () => {
 });
 
 test('refreshes on returning to the tab without resetting filters', async () => {
+  global.fetch.mockImplementation(input => String(input).includes('/api/v1/meetings') ? Promise.resolve(response({ content: [
+    { status: 'COMPLETED', teamStatus: 'WITH_ISSUES', startDate: '2025-11-02' },
+    { status: 'COMPLETED', teamStatus: 'OK', startDate: '2025-11-01' },
+  ] })) : Promise.resolve(response({ content: [card('a')] })));
   mount('/all-team-cards?status=WITH_ISSUES');
   await screen.findByRole('link', { name: 'Команда a' });
+  expect(screen.getByRole('cell', { name: 'Есть проблемы' })).toBeInTheDocument();
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   fireEvent(document, new Event('visibilitychange'));
   await waitFor(() => expect(teamRequests()).toHaveLength(2));
-  expect(latestFilters()).toContainEqual({ fieldName: 'status', type: 'EQ', value: 'WITH_ISSUES' });
+  expect(latestFilters().some(filter => filter.fieldName === 'status')).toBe(false);
+  expect(screen.getByTestId('location')).toHaveTextContent('status=WITH_ISSUES');
 });
 
 test('returns an out-of-range URL page to the last actual page instead of showing an impossible pager', async () => {

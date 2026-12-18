@@ -6,6 +6,15 @@ jest.mock('../app-shell/AppShell', () => ({ children }) => <main>{children}</mai
 const organization = { id: 'o1', name: 'Университет', active: true, registrationEnd: '2099-12-31', email: 'org@example.org' };
 const mount = props => render(<MemoryRouter><OrganizationDetailsPage {...props} /></MemoryRouter>);
 
+test('shows applicant roles in the organization requests tab', () => {
+  mount({ organization, requests: [
+    { id: 'r1', fullName: 'Анна', requestedRole: 'TRACKER' },
+    { id: 'r2', fullName: 'Иван', requestedRole: 'ADMIN' },
+  ] });
+  expect(screen.getByText('Роль: Трекер')).toBeInTheDocument();
+  expect(screen.getByText('Роль: Администратор')).toBeInTheDocument();
+});
+
 test('does not fetch unscoped data or pretend an unknown organization exists', () => {
   mount({});
   expect(screen.getByRole('heading', { name: 'Организация пока недоступна' })).toBeInTheDocument();
@@ -17,7 +26,7 @@ test('switches scoped tabs and exposes contacts and a shared editor', () => {
   expect(screen.getByRole('button', { name: 'Открыть организацию' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Администраторы · 1' }));
   expect(screen.getByText('Мария')).toBeInTheDocument();
-  expect(screen.getByText('Суперадминистратор')).toBeInTheDocument();
+  expect(screen.queryByText(/^Роль:/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Связаться' }));
   expect(screen.getByRole('link', { name: 'org@example.org' })).toHaveAttribute('href', 'mailto:org@example.org');
   fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));

@@ -11,8 +11,7 @@ const sources = { EMAIL: 'по почте', YANDEX: 'через Яндекс' };
 
 function requestDetails(request) {
   const date = request.submittedAt ? new Date(request.submittedAt) : new Date(Number.NaN);
-  return [roles[request.requestedRole] || 'Роль не указана',
-    Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace(/\.$/, ''),
+  return [Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace(/\.$/, ''),
     sources[request.registrationSource]].filter(Boolean).join(' · ');
 }
 
@@ -24,6 +23,7 @@ function RequestList({ visible, busy, onReject, onApprove, onOpenReject, perform
                   <div className="tm-registration-copy"><h3>{name}</h3>
                     <p>{[request.email, request.username ? `@${request.username}` : '', request.phoneNumber].filter(Boolean).join(' · ')}</p>
                     <p>{requestDetails(request)}{request.existingOrganizationName && <> · уже работает в «{request.existingOrganizationName}» · добавляет организацию</>}</p>
+                    <span className="tm-directory-role">Роль: {roles[request.requestedRole] || 'не указана'}</span>
                   </div>
                   <div className="tm-registration-actions">
                     <button type="button" className="tm-button tm-button-secondary" disabled={busy || invalid || typeof onReject !== 'function'}

@@ -9,7 +9,7 @@ import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
 import './TrackerDirectoryPage.css';
 import { readAllPages as readPages } from '../../services/read-all-pages';
 import usePaginationScroll from '../hooks/usePaginationScroll';
-import { getPrimaryRole } from '../../utils/user-role';
+import { getPrimaryRole, isActiveMember } from '../../utils/user-role';
 import { RegistrationRequestsContext } from './RegistrationRequestsContext';
 import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 
@@ -38,7 +38,8 @@ export async function loadDirectory(locked, category = 'trackers', role = 'ADMIN
     readPages(page => fetchStreams({ page, size: 100, admin: true })),
   ]);
   if (users.status === 'rejected') throw users.reason;
-  return { users: users.value, teams: teams.status === 'fulfilled' ? teams.value : null,
+  const members = locked ? users.value : users.value.filter(isActiveMember);
+  return { users: members, teams: teams.status === 'fulfilled' ? teams.value : null,
     streams: streams.status === 'fulfilled' ? streams.value : null };
 }
 
@@ -65,6 +66,7 @@ async function executeDirectoryAction(type, user, target, candidates) {
 }
 
 const deletableUser = (user, locked) => locked || user.enabled === false || user.accountNonLocked === false;
+const userRoleLabels = { TRACKER: 'Трекер', ADMIN: 'Администратор', SUPER_ADMIN: 'Суперадминистратор', OVERLORD: 'Оверлорд' };
 
 const actionLabels = { enable: 'Активировать', disable: 'Отключить', block: 'Заблокировать',
   unlock: 'Разблокировать', delete: 'Удалить пользователя', transfer: 'Передать команды' };
@@ -101,16 +103,15 @@ function DirectoryActionDialog({ action, actionTeams, actionError, target, candi
 function DirectoryContent({ loading, error, filtered, query, streamId, onRetry, data, visible, administrators, canManageUser, locked, openAction, currentPage, pageCount, update }) {
   if (loading) return <output className="tm-directory-state">Загружаем пользователей…</output>;
   if (error) return <div className="tm-directory-state" role="alert"><p>{error}</p><button className="tm-button" onClick={onRetry}>Повторить</button></div>;
-  if (!filtered.length) return <div className="tm-directory-state"><h2>{query || streamId ? 'Ничего не найдено' : 'Пользователей пока нет'}</h2><p>{query || streamId ? 'Измените поисковый запрос или фильтр' : 'Здесь появятся трекеры'}</p></div>;
+  if (!filtered.length) return <div className="tm-directory-state"><h2>{query || streamId ? 'Ничего не найдено' : 'Пользователей пока нет'}</h2>{(query || streamId) && <p>Измените поисковый запрос или фильтр</p>}</div>;
   const roleLabel = administrators ? 'Администратор' : 'Трекер';
   const userLabel = locked ? 'Пользователь' : roleLabel;
   return <><table className="tm-directory-table"><thead><tr><th>{userLabel}</th><th>Почта</th><th>Команд</th><th><span className="tm-directory-sr">Действия</span></th></tr></thead><tbody>
-            {visible.map(user => <tr key={user.username}><td data-label={userLabel}><Link className="tm-directory-name" to={`/profile/${encodeURIComponent(user.username)}`}>{user.fullName || user.username}</Link><small>{user.username}</small>{!locked && !user.enabled && <span className="tm-directory-pending">Не активирован</span>}</td>
+            {visible.map(user => <tr key={user.username}><td data-label={userLabel}><Link className="tm-directory-name" to={`/profile/${encodeURIComponent(user.username)}`}>{user.fullName || user.username}</Link><small>{user.username}</small>{locked && <span className="tm-directory-role">Роль: {userRoleLabels[getPrimaryRole(user.roles)] || 'не указана'}</span>}</td>
               <td data-label="Почта">{user.email || '—'}</td><td data-label="Команд">{data.teams ? new Set(data.teams.filter(team => team.username === user.username).map(team => team.id)).size : '—'}</td>
               <td className="tm-directory-action-cell">{canManageUser(user) && <details className="tm-directory-actions"><summary aria-label={`Действия: ${user.fullName || user.username}`}>···</summary><div>
                 <Link to={`/profile/${encodeURIComponent(user.username)}`}>Открыть профиль</Link>
                 {!locked && <button type="button" onClick={event => openAction('transfer', user, event)}>Передать команды</button>}
-                {!locked && !user.enabled && <button type="button" onClick={event => openAction('enable', user, event)}>Активировать</button>}
                 <button type="button" onClick={event => openAction(accountAction(user, locked), user, event)}>{actionLabels[accountAction(user, locked)]}</button>
                 {(locked || user.enabled === false || user.accountNonLocked === false) && <button type="button" className="is-danger" onClick={event => openAction('delete', user, event)}>Удалить пользователя</button>}
               </div></details>}</td></tr>)}

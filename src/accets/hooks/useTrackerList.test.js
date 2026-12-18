@@ -24,6 +24,17 @@ beforeEach(() => {
 describe('useTrackerList', () => {
   const endpoint = '/api/v1/users/search';
 
+  it('counts activated trackers across server pages and excludes pending and blocked users', async () => {
+    const active = { username: 'active', enabled: true };
+    const page = content => ({ ok: true, json: async () => ({ content, page: { totalPages: 2 } }) });
+    global.fetch.mockResolvedValueOnce(page([{ username: 'pending', enabled: false }]))
+      .mockResolvedValueOnce(page([active, { username: 'locked', enabled: true, accountNonLocked: false }]));
+    const { result } = renderHook(() => useTrackerList('/api/v1/users/trackers'));
+    await waitFor(() => expect(result.current.trackers).toEqual([active]));
+    expect(result.current.totalElements).toBe(1);
+    expect(result.current.totalPages).toBe(1);
+  });
+
   it('должен инициализироваться с начальными значениями', async () => {
     global.fetch.mockImplementationOnce(() =>
       Promise.resolve({

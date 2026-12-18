@@ -1,2 +1,4 @@
 .tm-status-label { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; vertical-align: middle; }
 .tm-status-label > .tm-tracker-icon { flex: none; width: 16px; height: 16px; }
+th > a:has(+ .tm-status-label.tm-team-lifecycle) { padding-bottom: 0; }
+.tm-status-label.tm-team-lifecycle { display: flex; margin-top: 2px; color: #726b7a; font-size: 12px; line-height: 16px; font-weight: 400; }

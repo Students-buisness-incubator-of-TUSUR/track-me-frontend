@@ -1,5 +1,9 @@
 const rolePriority = ['OVERLORD', 'SUPER_ADMIN', 'ADMIN', 'TRACKER'];
 
+export function isActiveMember(user) {
+  return user.enabled === true && user.accountNonLocked !== false;
+}
+
 export function getPrimaryRole(roles = []) {
   const normalized = new Set((Array.isArray(roles) ? roles : []).filter(role => typeof role === 'string').map(role => role.replace(/^ROLE_/, '')));
   return rolePriority.find(role => normalized.has(role)) || '';

@@ -1,4 +1,9 @@
 .tm-stream-section-title { margin: 0 0 24px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.tm-stream-section-title button { display: inline-flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.tm-stream-section-title button:hover { color: #6930b7; }
+.tm-stream-planned { align-self: flex-start; background: #f1eafb; color: #6331a5; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 12px; }
+.tm-stream-passive-toggle { display: flex; align-items: center; gap: 8px; width: fit-content; margin-bottom: 20px; cursor: pointer; }
+.tm-stream-passive-toggle input { width: 18px; height: 18px; accent-color: #8338eb; }
 .tm-stream-list-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
 .tm-stream-list-filters input[type="search"] { width: min(340px, 100%); min-height: 44px; padding: 10px 14px; font: inherit; border: 1px solid #8c8496; border-radius: 12px; background: #fff; }
 .tm-stream-list-filters details { position: relative; }

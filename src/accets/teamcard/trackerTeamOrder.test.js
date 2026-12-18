@@ -75,7 +75,7 @@ test("no expired stream is treated as active", () => {
   expect(result.activeStreamKey).toBeNull();
 });
 
-test('personal inactive streams retain upstream start-date order and combined rating order', () => {
+test('personal inactive streams retain start-date order and place expelled teams last', () => {
   const older = { id: 'older', name: 'Раньше начался', startDate: '2025-01-01', endDate: '2026-09-30' };
   const newer = { id: 'newer', name: 'Позже начался', startDate: '2026-01-01', endDate: '2026-06-30' };
   const result = orderTrackerTeams([
@@ -83,8 +83,8 @@ test('personal inactive streams retain upstream start-date order and combined ra
     { id: 'legacy', name: 'Действующая', averageGrade: 1, streams: [older, newer] },
     { id: 'expelled', name: 'Отчисленная', averageGrade: 10, passive: true, streams: [newer] },
   ], [], today);
-  expect(result.cards.map(card => card.id)).toEqual(['expelled', 'legacy', 'older']);
-  expect(result.cards[1]._streamKey).toBe('newer');
+  expect(result.cards.map(card => card.id)).toEqual(['legacy', 'expelled', 'older']);
+  expect(result.cards[0]._streamKey).toBe('newer');
 });
 
 test('all teams choose the latest-ending stream and sort whole streams before pagination', () => {
@@ -98,8 +98,8 @@ test('all teams choose the latest-ending stream and sort whole streams before pa
     { id: 'future', name: 'Будущая', averageGrade: 0, streams: [later] },
   ];
   const pages = paginateTrackerTeams(cards, [], today, 2, { mode: 'all' });
-  expect(pages.map(page => page.map(card => card.id))).toEqual([['future', 'expelled', 'legacy'], ['short']]);
-  expect(pages[0][2]._primaryStream.id).toBe('a');
+  expect(pages.map(page => page.map(card => card.id))).toEqual([['future', 'legacy', 'expelled'], ['short']]);
+  expect(pages[0][1]._primaryStream.id).toBe('a');
   const tie = orderTrackerTeams([{ id: 'tie', streams: [{ ...first, id: 'z' }, first] }], [], today, { mode: 'all' });
   expect(tie.cards[0]._streamKey).toBe('a');
 });

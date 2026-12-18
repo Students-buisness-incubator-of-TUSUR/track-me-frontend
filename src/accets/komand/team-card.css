@@ -52,21 +52,23 @@
 .team-card_field-select-option-username,.team-card_field-select-empty{font-size:12px;color:#726b7a;padding-top:4px}
 .team-card_meetings-container{grid-column:1;grid-row:1;min-width:0;padding:24px;background:white;border:1px solid #e6e0ef;border-radius:20px;display:flex;flex-direction:column;gap:16px}
 .team-card_count{display:inline-block;vertical-align:middle;font-size:12px;color:#8133f1;background:#f4f1fa;border-radius:999px;padding:3px 8px;margin-left:8px;font-weight:500}
-.team-card_meetings-columns{display:grid;grid-template-columns:90px 1fr 1fr 84px;gap:12px;padding-bottom:4px;font-size:12px;color:#726b7a}
+.team-card_meeting-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .team-card_meetings-list{display:flex;flex-direction:column}
 .team-card_meetings-error{display:flex;align-items:flex-start;gap:12px;padding:20px;border:1px solid #f1d0ca;border-radius:14px;background:#fff8f6;color:#1f1b20}
 .team-card_meetings-error>.tm-tracker-icon{flex:none;color:#b54708;margin-top:2px}
 .team-card_meetings-error>div{flex:1;min-width:0}.team-card_meetings-error strong{font-size:14px;line-height:20px}.team-card_meetings-error p{margin:6px 0 0;color:#726b7a;font-size:13px;line-height:20px}
 .team-card_retry-button{flex:none;min-height:44px;padding:10px 16px;border:1px solid #8338eb;border-radius:10px;background:#fff;color:#6821c6;font-size:13px;font-weight:600}
 @media(max-width:600px){.team-card_meetings-error{flex-wrap:wrap;padding:16px}.team-card_meetings-error>div{flex-basis:calc(100% - 32px)}.team-card_retry-button{margin-left:32px}}
-.team-card_meeting-row{display:grid;grid-template-columns:90px minmax(0,1fr) minmax(0,1fr) 84px;align-items:center;gap:12px;padding:20px 0;border-top:1px solid #eee8f6;min-width:0}
+.team-card_meeting-row{display:grid;grid-template-columns:100px minmax(0,1fr) minmax(0,1fr) 84px;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #eee8f6;min-width:0}
 .team-card_meetings-button{border:0;border-radius:12px;padding:12px 16px;min-height:44px;font-size:14px;background:#8133f1;color:white}
-.team-card_meeting-row .team-card_meetings-button{padding:0;background:transparent;color:#1f1b20;text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.team-card_meeting-row .team-card_meetings-button{padding:0;background:transparent;color:#1f1b20;text-align:left;display:flex;align-items:center;min-width:0;overflow-wrap:anywhere}
 .team-card_meeting-status-label{font-size:11px;line-height:1.4;border-radius:999px;padding:4px 8px;background:#f4f1fa;color:#726b7a;display:inline-flex;align-items:center;min-height:24px}
 .team-card_meeting-status-completed .team-card_meeting-status-label{background:#eaf7ef;color:#006b3c}
 .team-card_meeting-status-not-happened .team-card_meeting-status-label{background:#fff0ed;color:#b42318}
 .team-card_meeting-status-scheduled .team-card_meeting-status-label{background:#f4edff;color:#8133f1}
-.team-card_meeting-date{border:0;color:#1f1b20;text-decoration:underline;text-underline-offset:3px;padding:8px 0;background:transparent;text-align:left;min-height:44px;font-size:14px}
+.team-card_meeting-date{border:0;color:#1f1b20;padding:4px 0;background:transparent;text-align:left;min-height:44px;font-size:14px}
+.team-card_meeting-date strong{font-weight:600;white-space:nowrap}
+.team-card_meeting-date:hover strong{text-decoration:underline;text-underline-offset:3px}
 .team-card_meeting-date small{display:block;margin-top:4px;font-size:12px;color:#726b7a;text-decoration:none}
 .team-card_team-status{font-size:12px;line-height:1.5;overflow-wrap:anywhere;align-self:center;min-height:24px}
 .team-card_status-value{display:flex;align-items:center;gap:6px}
@@ -93,8 +95,9 @@
 .team-card_tooltip-wrapper{position:relative;display:inline-flex}
 .team-card_tooltip-text{display:none;position:absolute;top:100%;right:0;padding:12px;background:white;border:1px solid #e6e0ef;border-radius:12px;width:240px;z-index:20;color:#726b7a;font-size:12px}
 .team-card_tooltip-wrapper:hover .team-card_tooltip-text,.team-card_tooltip-wrapper:focus-within .team-card_tooltip-text{display:block}
-@media(max-width:1000px){.team-card_row{grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:16px}.team-card_fields,.team-card_meetings-container{padding:20px}.team-card_meeting-row,.team-card_meetings-columns{grid-template-columns:60px minmax(0,1fr) minmax(0,1fr);gap:8px}.team-card_open-meeting{grid-column:2/4;justify-self:end}}
-@media(max-width:767px){.team-card_main{padding:24px 16px 40px}.team-card_container{grid-template-columns:minmax(0,1fr);gap:20px}.team-card_title h1{font-size:26px}.team-card_header{justify-content:flex-start;align-items:center}.team-card_summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.team-card_summary>div{padding:16px;min-height:100px}.team-card_summary strong{font-size:18px}.team-card_row{display:flex;flex-direction:column;gap:20px}.team-card_fields,.team-card_meetings-container{width:100%;padding:20px 16px}.team-card_fields{order:2}.team-card_meetings-columns{display:none}.team-card_meeting-row{grid-template-columns:64px minmax(0,1fr) auto;padding:16px 0}.team-card_team-status{grid-column:2}.team-card_open-meeting{grid-column:3;grid-row:1/3}.team-card_meeting-date{align-self:start}}
+@media(max-width:1000px){.team-card_row{grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:16px}.team-card_fields,.team-card_meetings-container{padding:20px}.team-card_meeting-row{grid-template-columns:100px minmax(0,1fr) minmax(0,1fr);gap:8px}.team-card_open-meeting{grid-column:2/4;justify-self:end}}
+@media(max-width:767px){.team-card_main{padding:24px 16px 40px}.team-card_container{grid-template-columns:minmax(0,1fr);gap:20px}.team-card_title h1{font-size:26px}.team-card_header{justify-content:flex-start;align-items:center}.team-card_summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.team-card_summary>div{padding:16px;min-height:100px}.team-card_summary strong{font-size:18px}.team-card_row{display:flex;flex-direction:column;gap:20px}.team-card_fields,.team-card_meetings-container{width:100%;padding:20px 16px}.team-card_fields{order:2}.team-card_meeting-row{grid-template-columns:max-content minmax(0,1fr) auto;padding:16px 0}.team-card_team-status{grid-column:2}.team-card_open-meeting{grid-column:3;grid-row:1/3}.team-card_meeting-date{align-self:start;font-size:13px}}
+@media(max-width:390px){.team-card_meeting-row{grid-template-columns:max-content minmax(0,1fr)}.team-card_open-meeting{grid-column:1;grid-row:2;justify-self:start}.team-card_team-status{grid-row:2}}
 
 /* Keep one field boundary and one focus ring, including the legacy TextBox wrapper. */
 .team-card_main .text-box_container.team-card_field-description-input { box-sizing: border-box; width: 100%; height: auto; min-height: 120px; padding: 12px; border: 1px solid #8c8496; border-radius: 12px; background: #fff; }

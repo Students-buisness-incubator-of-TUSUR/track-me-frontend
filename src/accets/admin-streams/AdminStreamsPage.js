@@ -1,15 +1,17 @@
 import SelectBox from '../select-box/select-box';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import OrganizationWorkspaceContext from '../organizations/OrganizationWorkspaceContext';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useTeamEntryState } from '../../utils/team-navigation';
 import AppShell from '../app-shell/AppShell';
 import { StatusLabel } from '../app-shell/TrackerIcon';
-import { fetchStreams, fetchTeams } from '../../services/requests';
+import { fetchMeetingReport, fetchStreams, fetchTeams } from '../../services/requests';
+import { withLastMeetingStatus } from '../../services/last-meeting-status';
 import { withTrackerNames } from '../../services/team-tracker-names';
 import { selectedWorkspaceOrganization } from '../../services/organization-workspace-fetch';
 import { backendURLBackend } from '../../services/constants';
-import { getStreamStatus } from '../stream-page/stream-status';
+import { canAssignTeam, getStreamLifecycle } from '../stream-page/stream-status';
+import { ChevronIcon } from '../app-shell/ControlIcons';
 import StreamPlaceholder from '../stream-page/Заглушка для потока в TrackMe.png';
 import './AdminStreamsPage.css';
 import StreamSettings from './StreamSettings';
@@ -46,7 +48,7 @@ export function summarizeStream(stream, allTeams) {
 }
 
 export function streamIsFinished(stream, now = new Date()) {
-  return stream.active === false || getStreamStatus(stream.startDate, stream.endDate, now).key === 'completed';
+  return getStreamLifecycle(stream, now).key === 'completed';
 }
 
 export function filterAdminStreams(streams, teams, params) {
@@ -74,7 +76,7 @@ function rememberStream(stream) {
   localStorage.setItem('streamEDate', stream.endDate || '');
 }
 
-function StreamCard({ stream, summary }) {
+function StreamCard({ stream, summary, planned }) {
   const [imageFailed, setImageFailed] = useState(false);
   return <Link className="tm-stream-card" to={`/streams/${stream.id}`} onClick={() => rememberStream(stream)} aria-label={`Открыть поток ${stream.name}`}>
     <div className="tm-stream-cover">
@@ -82,6 +84,7 @@ function StreamCard({ stream, summary }) {
         : <img src={`${backendURLBackend}/api/v1/streams/${encodeURIComponent(stream.id)}/image`} onError={() => setImageFailed(true)} alt="" loading="lazy" />}
     </div>
     <div className="tm-stream-card-body">
+      {planned && <span className="tm-stream-planned">Планируется</span>}
       <h3>{stream.name}</h3><p className="tm-stream-dates">{dates(stream)}</p>
       <div className="tm-stream-markets">{stream.ntiMarkets?.map(market => <span key={market.id || market.name}>{market.displayName || market.name}</span>)}</div>
       <div className="tm-stream-figures">
@@ -93,6 +96,23 @@ function StreamCard({ stream, summary }) {
       </div>
     </div>
   </Link>;
+}
+
+function StreamGroup({ streams, teams, planned = false }) {
+  const [expanded, setExpanded] = useState(!planned);
+  if (!streams.length) return null;
+  const id = planned ? 'tm-planned-streams' : 'tm-active-streams';
+  return <section aria-labelledby={id}>
+    <h2 className="tm-stream-section-title" id={id}>
+      <button type="button" aria-expanded={expanded} aria-controls={id + '-grid'} onClick={() => setExpanded(value => !value)}>
+        {planned ? 'Планируемые' : 'Активные'} · {streams.length}<ChevronIcon expanded={expanded} />
+      </button>
+    </h2>
+    <div id={id + '-grid'} hidden={!expanded}>
+      {expanded && <div className="tm-stream-grid">{streams.map(stream =>
+        <StreamCard key={stream.id} stream={stream} planned={planned} summary={summarizeStream(stream, teams)} />)}</div>}
+    </div>
+  </section>;
 }
 
 export default function AdminStreamsPage({ role = 'ADMIN' }) {
@@ -113,8 +133,10 @@ export default function AdminStreamsPage({ role = 'ADMIN' }) {
     return () => { active = false; };
   }, [attempt]);
   const filtered = filterAdminStreams(data.streams, data.teams, params);
-  const activeStreams = (filtered || []).filter(stream => !streamIsFinished(stream));
-  const completedStreams = (filtered || []).filter(stream => streamIsFinished(stream));
+  const groups = { planned: [], active: [], completed: [] };
+  const now = new Date();
+  for (const stream of filtered || []) groups[getStreamLifecycle(stream, now).key].push(stream);
+  const completedStreams = groups.completed;
   const years = [...new Set(data.streams.map(stream => String(stream.startDate || '').slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
   const markets = [...new Map(data.streams.flatMap(stream => (stream.ntiMarkets || []).map(market => [market.name, market]))).values()];
   const hasFilters = ['q', 'year', 'market', 'trl'].some(key => params.has(key));
@@ -144,8 +166,8 @@ export default function AdminStreamsPage({ role = 'ADMIN' }) {
         {filtered?.length === 0 && <div className="tm-empty-state"><h2>Ничего не найдено</h2><p>Измените поисковый запрос или фильтры.</p><button type="button" className="tm-button tm-button-secondary" onClick={resetFilters}>Сбросить фильтры</button></div>}
         {!data.teams && <output className="tm-stream-load-warning">Не удалось загрузить показатели команд.{' '}
           <button type="button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></output>}
-        {activeStreams.length > 0 && <section aria-labelledby="tm-active-streams"><h2 className="tm-stream-section-title" id="tm-active-streams">Активные · {activeStreams.length}</h2>
-          <div className="tm-stream-grid">{activeStreams.map(stream => <StreamCard key={stream.id} stream={stream} summary={summarizeStream(stream, data.teams)} />)}</div></section>}
+        <StreamGroup streams={groups.planned} teams={data.teams} planned />
+        <StreamGroup streams={groups.active} teams={data.teams} />
         {completedStreams.length > 0 && <section className="tm-panel tm-completed-streams" aria-labelledby="tm-completed-streams">
           <h2 id="tm-completed-streams">Завершённые <span className="tm-stream-count">{completedStreams.length}</span></h2>
           <table className="tm-stream-table"><thead><tr><th scope="col">Поток</th><th scope="col">Даты</th><th scope="col">Команд</th><th scope="col">Средняя оценка</th><th scope="col"><span className="tm-sr-only">Действие</span></th></tr></thead>
@@ -187,6 +209,14 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
   const [tracker, setTracker] = useState('');
   const [status, setStatus] = useState('');
   const [visible, setVisible] = useState(5);
+  const [showPassive, setShowPassive] = useState(false);
+  const requestedTab = params.get('tab');
+  const settings = requestedTab === 'settings';
+  const previousSettings = useRef(settings);
+  useEffect(() => {
+    if (previousSettings.current && !settings) setAttempt(value => value + 1);
+    previousSettings.current = settings;
+  }, [settings]);
   useEffect(() => {
     let active = true;
     setData(null);
@@ -195,12 +225,21 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
     setQuery('');
     setTracker('');
     setStatus('');
-    loadAdminStreams().then(async result => {
+    setShowPassive(false);
+    loadAdminStreams().then(result => {
       if (!active) return;
-      setData(result);
       const streamTeams = result.teams?.filter(team => team.streams?.some(item => item.id === streamId));
-      const teams = streamTeams ? await withTrackerNames(streamTeams) : null;
-      if (active) setData({ ...result, teams });
+      let named = streamTeams;
+      let meetings = [];
+      function publish() {
+        if (active) setData({ ...result, teams: named ? withLastMeetingStatus(named, meetings) : null });
+      }
+      publish();
+      if (!streamTeams?.length) return;
+      void withTrackerNames(streamTeams).then(rows => { named = rows; publish(); });
+      void readAllPages(page => fetchMeetingReport({ streamId, page, size: 100 }))
+        .then(rows => { meetings = rows; publish(); })
+        .catch(() => { /* Keep the team's saved status when reports are unavailable. */ });
     })
       .catch(() => { if (active) setError(true); });
     return () => { active = false; };
@@ -209,11 +248,14 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
   const teams = (data?.teams?.filter(team => team.streams?.some(item => item.id === streamId)) || []).sort(compareTeamCards);
   const summary = stream ? summarizeStream(stream, data.teams) : null;
   const trackers = [...new Set(teams.map(team => team.username).filter(Boolean))];
-  const filtered = teams.filter(team => (!query.trim() || team.name?.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))) &&
+  const filtered = teams.filter(team => (showPassive || !team.passive) &&
+    (!query.trim() || team.name?.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))) &&
     (!tracker || team.username === tracker) && (!status || team.status === status));
   const serious = teams.filter(team => team.status === 'MANY_ISSUES' && !team.passive);
-  const requestedTab = params.get('tab');
-  const tab = ['meetings', 'report', 'settings'].includes(requestedTab) && !(requestedTab === 'settings' && stream && streamIsFinished(stream)) ? requestedTab : 'teams';
+  const lifecycle = stream && getStreamLifecycle(stream);
+  const canAddTeam = stream && canAssignTeam(stream);
+  const canManage = role === 'SUPER_ADMIN' || canAddTeam;
+  const tab = ['meetings', 'report'].includes(requestedTab) || (settings && canManage) ? requestedTab : 'teams';
   function renderStream() {
     if (error) return <div className="tm-empty-state" role="alert"><h1>Не получилось загрузить поток</h1><button className="tm-button tm-button-primary" type="button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>;
     if (!data) return <output aria-label="Загрузка потока" className="tm-stream-skeleton" style={{ display: 'block' }} />;
@@ -226,11 +268,14 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
               <label><span className="tm-sr-only">Трекер</span><SelectBox value={tracker} onChange={event => { setTracker(event.target.value); setVisible(5); }}><option value="">Трекер: все</option>{trackers.map(name => <option key={name} value={name}>{teams.find(team => team.username === name)?.trackerFullName || 'Имя не указано'}</option>)}</SelectBox></label>
               <label><span className="tm-sr-only">Статус последней встречи</span><SelectBox value={status} onChange={event => { setStatus(event.target.value); setVisible(5); }}><option value="">Статус последней встречи: все</option>{Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</SelectBox></label>
             </div>
+            <label className="tm-stream-passive-toggle"><input type="checkbox" checked={showPassive} onChange={event => { setShowPassive(event.target.checked); setVisible(5); }} />Показывать отчисленные команды</label>
             <section className="tm-panel"><h2>Все команды <span className="tm-stream-count">{filtered.length}</span></h2>
               {!filtered.length ? <p>Ничего не найдено. Измените условия поиска.</p> : <table className="tm-stream-table"><thead><tr><th scope="col">Команда</th><th scope="col">Трекер</th><th scope="col">Статус последней встречи</th><th scope="col">Оценка</th><th scope="col">Встречи</th></tr></thead>
                 <tbody>{filtered.slice(0, visible).map(team => <tr key={team.id}>
-                  <th scope="row"><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link></th><td data-label="Трекер">{team.username ? team.trackerFullName || 'Имя не указано' : 'Не назначен'}</td>
-                  <td data-label="Статус последней встречи"><StatusLabel status={team.passive ? 'PASSIVE' : team.status}>{team.passive ? 'Отчислена' : statusLabels[team.status] || 'Нет статуса'}</StatusLabel></td>
+                  <th scope="row"><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link>
+                    {team.passive && <StatusLabel status="PASSIVE" className="tm-team-lifecycle">Отчислена</StatusLabel>}
+                  </th><td data-label="Трекер">{team.username ? team.trackerFullName || 'Имя не указано' : 'Не назначен'}</td>
+                  <td data-label="Статус последней встречи"><StatusLabel status={team.status}>{statusLabels[team.status] || 'Нет статуса'}</StatusLabel></td>
                   <td data-label="Оценка">{team.averageGrade == null ? '—' : Number(team.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   <td data-label="Встречи">{team.meetingsCompletedCount ?? '—'}{stream.meetingsCount ? ` из ${stream.meetingsCount}` : ''}</td>
                 </tr>)}</tbody></table>}
@@ -244,15 +289,15 @@ export function AdminStreamPage({ role = 'ADMIN' }) {
   }
 
   return <>
-        <div className="tm-page-heading"><div><h1>{stream.name}</h1><p>{dates(stream)} · {stream.meetingsCount ?? '—'} встреч на команду</p></div>
-          {!streamIsFinished(stream) && <Link className="tm-button tm-button-primary" to={`/teamcard/create?streamId=${encodeURIComponent(stream.id)}`} state={teamNavigation} onClick={() => rememberStream(stream)}>Добавить команду</Link>}</div>
+        <div className="tm-page-heading"><div><h1>{stream.name}</h1><p>{lifecycle.label} · {dates(stream)} · {stream.meetingsCount ?? '—'} встреч на команду</p></div>
+          {canAddTeam && <Link className="tm-button tm-button-primary" to={`/teamcard/create?streamId=${encodeURIComponent(stream.id)}`} state={teamNavigation} onClick={() => rememberStream(stream)}>Добавить команду</Link>}</div>
         <nav className="tm-stream-sections" aria-label="Разделы потока">
           <Link to={`/streams/${stream.id}`} aria-current={tab === 'teams' ? 'page' : undefined}>Команды{summary ? ` · ${summary.teams}` : ''}</Link>
           <Link to={`/streams/${stream.id}?tab=meetings`} aria-current={tab === 'meetings' ? 'page' : undefined}>Встречи</Link>
           <Link to={`/streams/${stream.id}?tab=report`} aria-current={tab === 'report' ? 'page' : undefined}>Отчёт</Link>
-          {!streamIsFinished(stream) && <Link to={`/streams/${stream.id}?tab=settings`} aria-current={tab === 'settings' ? 'page' : undefined}>Настройки</Link>}
+          {canManage && <Link to={`/streams/${stream.id}?tab=settings`} aria-current={tab === 'settings' ? 'page' : undefined}>Настройки</Link>}
         </nav>
-        {tab === 'settings' && <StreamSettings stream={stream} onUpdated={() => setAttempt(value => value + 1)} />}
+        {tab === 'settings' && <StreamSettings stream={stream} />}
         {tab === 'meetings' && <MeetingReportPage key={stream.id} embedded streamId={stream.id} />}
         {tab === 'report' && <ReportPage key={stream.id} embedded fixedStreamName={stream.name} defaultIsActive={false} />}
         {tab === 'teams' && <>

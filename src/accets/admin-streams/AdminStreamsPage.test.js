@@ -2,13 +2,13 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import '@testing-library/jest-dom';
 import AdminStreamsPage, { AdminStreamPage, filterAdminStreams, loadAdminStreams, summarizeStream, streamIsFinished } from './AdminStreamsPage';
-import { fetchStreams, fetchTeams, fetchUserInfo } from '../../services/requests';
+import { fetchMeetingReport, fetchStreams, fetchTeams, fetchUserInfo } from '../../services/requests';
 
-jest.mock('../../services/requests', () => ({ fetchStreams: jest.fn(), fetchTeams: jest.fn(), fetchUserInfo: jest.fn() }));
+jest.mock('../../services/requests', () => ({ fetchMeetingReport: jest.fn(), fetchStreams: jest.fn(), fetchTeams: jest.fn(), fetchUserInfo: jest.fn() }));
 const response = data => ({ ok: true, json: async () => data });
 const stream = { id: 's', name: 'Осень', startDate: '2026-09-01', endDate: '2099-12-31', active: true, meetingsCount: 8, ntiMarkets: [] };
 
-beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); });
+beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); fetchMeetingReport.mockResolvedValue(response({ content: [] })); });
 
 test('stream teams can expand incrementally or all at once, collapse, and reset after filtering', async () => {
   fetchStreams.mockResolvedValue(response({ content: [stream], page: {} }));
@@ -45,20 +45,30 @@ test('stream team rows and tracker filter show full names while filtering by use
 test.each(['ADMIN', 'SUPER_ADMIN'])('%s stream teams use rating, Russian-before-Latin names and expelled last before limiting rows', async role => {
   fetchStreams.mockResolvedValue(response({ content: [stream], page: {} }));
   const teams = [
-    { id: 'expelled', name: 'Отчисленная', averageGrade: 1, passive: true },
+    { id: 'expelled', name: 'Отчисленная', averageGrade: 1, passive: true, status: 'OK' },
     { id: 'alpha', name: 'Alpha', averageGrade: 0.9 },
     { id: 'zenit', name: 'Зенит', averageGrade: 0.75 },
     { id: 'birch', name: 'Берёза', averageGrade: 0.9 },
     { id: 'low', name: 'Низкая', averageGrade: 0.1 },
-    { id: 'leader', name: 'Лидер', averageGrade: 0.99 },
+    { id: 'leader', name: 'Лидер', averageGrade: 0.99, status: 'OK', meetingsCompletedCount: 0 },
   ].map(team => ({ ...team, streams: [stream] }));
   fetchTeams.mockResolvedValue(response({ content: teams, page: {} }));
+  fetchMeetingReport.mockResolvedValue(response({ content: [
+    { teamId: 'expelled', status: 'FINALLY_COMPLETED', teamStatus: 'WITH_ISSUES', startDate: '2025-11-02' },
+    { teamId: 'expelled', status: 'COMPLETED', teamStatus: 'OK', startDate: '2025-11-01' },
+    { teamId: 'expelled', status: 'SCHEDULED', teamStatus: 'OK', startDate: '2099-01-01' },
+  ] }));
   render(<MemoryRouter initialEntries={['/streams/s']}><Routes><Route path="/streams/:streamId" element={<AdminStreamPage role={role} />} /></Routes></MemoryRouter>);
   await screen.findByRole('link', { name: 'Лидер' });
+  expect(screen.getByRole('link', { name: 'Лидер' }).closest('tr')).toHaveTextContent('Нет статуса');
   const names = new Set(teams.map(team => team.name));
   expect(screen.getAllByRole('link').filter(link => names.has(link.textContent)).map(link => link.textContent))
     .toEqual(['Лидер', 'Берёза', 'Alpha', 'Зенит', 'Низкая']);
+  expect(screen.queryByRole('button', { name: /Показать ещё/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Показывать отчисленные команды' }));
   fireEvent.click(screen.getByRole('button', { name: /Показать ещё/ }));
+  expect(screen.getByText('Отчислена').closest('th')).toHaveTextContent('Отчисленная');
+  expect(screen.getByRole('cell', { name: 'Есть проблемы' })).toBeInTheDocument();
   expect(screen.getAllByRole('link').filter(link => names.has(link.textContent)).map(link => link.textContent))
     .toEqual(['Лидер', 'Берёза', 'Alpha', 'Зенит', 'Низкая', 'Отчисленная']);
 });
@@ -169,8 +179,36 @@ test('opens a stream by URL, scopes teams and combines search filters', async ()
   expect(screen.getByText('Ничего не найдено. Измените условия поиска.')).toBeInTheDocument();
 });
 
+test('planned streams precede active ones, collapse independently and are not archived', async () => {
+  fetchStreams.mockResolvedValue(response({ content: [
+    { ...stream, startDate: '2000-01-01' },
+    { ...stream, id: 'next', name: 'Весна', startDate: '2099-01-01', active: false },
+  ] }));
+  fetchTeams.mockResolvedValue(response({ content: [] }));
+  render(<MemoryRouter><AdminStreamsPage /></MemoryRouter>);
+  const toggle = await screen.findByRole('button', { name: 'Планируемые · 1' });
+  expect(screen.getAllByRole('heading', { level: 2 }).map(node => node.textContent)).toEqual(['Планируемые · 1', 'Активные · 1']);
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('Весна')).not.toBeInTheDocument();
+  expect(screen.getByText('Осень')).toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(screen.getByText('Весна')).toBeInTheDocument();
+  expect(screen.getByText('Планируется')).toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(screen.queryByText('Весна')).not.toBeInTheDocument();
+  expect(screen.getByText('Осень')).toBeInTheDocument();
+});
+
+test('superadmin can manage completed streams', async () => {
+  fetchStreams.mockResolvedValue(response({ content: [{ ...stream, startDate: '2019-01-01', endDate: '2020-01-01', active: false }] }));
+  fetchTeams.mockResolvedValue(response({ content: [] }));
+  render(<MemoryRouter initialEntries={['/streams/s']}><Routes><Route path="/streams/:streamId" element={<AdminStreamPage role="SUPER_ADMIN" />} /></Routes></MemoryRouter>);
+  expect(await screen.findByRole('link', { name: 'Настройки' })).toHaveAttribute('href', '/streams/s?tab=settings');
+  expect(screen.queryByRole('link', { name: 'Добавить команду' })).not.toBeInTheDocument();
+});
+
 test('a completed stream does not offer settings or adding teams', async () => {
-  fetchStreams.mockResolvedValue(response({ content: [{ ...stream, active: false }], page: {} }));
+  fetchStreams.mockResolvedValue(response({ content: [{ ...stream, startDate: '2019-01-01', active: false }], page: {} }));
   fetchTeams.mockResolvedValue(response({ content: [], page: {} }));
   render(<MemoryRouter initialEntries={['/streams/s']}><Routes><Route path="/streams/:streamId" element={<AdminStreamPage />} /></Routes></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Осень' })).toBeInTheDocument();

@@ -144,6 +144,10 @@ export async function fetchAdministrators(params) {
   return fetchUsers(params, 'administrators');
 }
 
+export async function fetchSuperAdministrators(params) {
+  return fetchUsers(params, 'super-administrators');
+}
+
 async function fetchUsers({ page, size, sort, filters }, category) {
   let sortString;
   if (Array.isArray(sort) && sort.length !== 0) {

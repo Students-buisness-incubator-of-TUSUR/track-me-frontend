@@ -1,8 +1,10 @@
-import { useEffect, useCallback, useState, useMemo } from "react";
+import { useEffect, useCallback, useState, useMemo, useRef } from "react";
 import { getCsrfConfigForFetch } from "../../utils/csrf-utils";
 import { fetchUserTeams } from "../../services/requests";
 import { isValidUsername } from "../../utils/validation";
 import { getBackendUri } from "../../utils/runtime-env";
+import { isActiveMember } from "../../utils/user-role";
+import { readAllPages } from "../../services/read-all-pages";
  
 // Allowed API paths whitelist for user operations
 const ALLOWED_USER_API_PATHS = [
@@ -20,6 +22,31 @@ const ALLOWED_TRACKER_ENDPOINTS = [
   '/api/v1/users/administrators'
 ];
  
+async function loadActiveMembers(requestPage, page, size, searching) {
+  // SSO supports accountNonLocked but not enabled. Filter before slicing pages.
+  const users = (await readAllPages(index => requestPage(index, 100))).filter(isActiveMember);
+  const offset = page * size;
+  return {
+    content: searching ? users : users.slice(offset, offset + size),
+    totalPages: searching ? 1 : Math.max(1, Math.ceil(users.length / size)),
+    totalElements: users.length,
+  };
+}
+
+async function loadUserPage(requestPage, page, size, searching) {
+  const response = await (searching ? requestPage(0, 10000) : requestPage(page, size));
+  if (response.status === 401) throw new Error("Ошибка авторизации! Пожалуйста, выполните вход заново.");
+  if (!response.ok) throw new Error(`Ошибка при загрузке пользователей. Статус: ${response.status}`);
+  const data = await response.json();
+  const users = Array.isArray(data) ? data : data?.content;
+  if (!Array.isArray(users)) throw new Error("Неверный формат данных, полученных с сервера.");
+  return {
+    content: [...users].sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled))),
+    totalPages: data.page?.totalPages || 1,
+    totalElements: data.page?.totalElements ?? users.length,
+  };
+}
+
 export function useTrackerList(endpoint) {
   const [allTrackers, setAllTrackers] = useState([]);
   const [error, setError] = useState(null);
@@ -76,85 +103,28 @@ export function useTrackerList(endpoint) {
     return endpoint;
   };
  
+  const generation = useRef(0);
   const fetchTrackers = useCallback(async (currentPage = 0, currentSize = 16, currentShowLocked = false, hasSearchQuery = false) => {
+    const request = ++generation.current;
     try {
       // Validate endpoint
       const validEndpoint = validateTrackerEndpoint(endpoint);
- 
-      const filters = [];
- 
-      // Основной фильтр - всегда показываем активных пользователей
-      if (!currentShowLocked) {
-  filters.push({
-    fieldName: "accountNonLocked",
-    type: "EQ",
-    value: true,
-  });
-} else {
-  filters.push({
-    fieldName: "accountNonLocked",
-    type: "EQ",
-    value: false,
-  });
-}
- 
-      // Добавляем сортировку по алфавиту на бэкенде
-      const sortParams = "sort=fullName,asc";
- 
-      // Если активен поиск, загружаем все данные (без пагинации) чтобы найти везде
-      const pageForSearch = hasSearchQuery ? 0 : currentPage;
-      const sizeForSearch = hasSearchQuery ? 10000 : currentSize;
- 
-      const response = await fetch(`${ssoServiceUri}${validEndpoint}?page=${pageForSearch}&size=${sizeForSearch}&${sortParams}`, {
+      const filters = [{ fieldName: "accountNonLocked", type: "EQ", value: !currentShowLocked }];
+      const requestPage = (index, size) => fetch(`${ssoServiceUri}${validEndpoint}?page=${index}&size=${size}&sort=fullName,asc`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...getCsrfConfigForFetch()},
+        headers: { "Content-Type": "application/json", ...getCsrfConfigForFetch() },
         credentials: "include",
         body: JSON.stringify({ filters }),
       });
- 
-      if (!response.ok) {
-        if (response.status === 401) {
-          throw new Error("Ошибка авторизации! Пожалуйста, выполните вход заново.");
-        } else {
-          throw new Error(`Ошибка при загрузке пользователей. Статус: ${response.status}`);
-        }
-      }
- 
-      const data = await response.json();
-      // Безопасное логирование - объект вместо строки
-      console.log("Backend response received", {
-        itemCount: data?.content?.length ?? data?.length ?? 0,
-        timestamp: new Date().toISOString()
-      });
- 
-      // Функция для сортировки по активности на фронтенде
-      const sortByActiveStatus = (trackers) => {
-        return [...trackers].sort((a, b) => {
-          // Сначала активные (enabled = true), потом неактивные
-          if (a.enabled && !b.enabled) return -1;
-          if (!a.enabled && b.enabled) return 1;
- 
-          // Если статус одинаковый, оставляем порядок из бэкенда (уже отсортировано по алфавиту)
-          return 0;
-        });
-      };
- 
-      // Обновленная проверка ответа с учетом пагинации
-      if (data.content && data.page) {
-        const sortedContent = sortByActiveStatus(data.content);
-        setAllTrackers(sortedContent);
-        setTotalPages(data.page.totalPages || 1);
-        setTotalElements(data.page.totalElements || data.content.length);
-      } else if (Array.isArray(data)) {
-        // Если бэкенд возвращает просто массив без пагинации
-        const sortedData = sortByActiveStatus(data);
-        setAllTrackers(sortedData);
-        setTotalPages(1);
-        setTotalElements(sortedData.length);
-      } else {
-        throw new Error("Неверный формат данных, полученных с сервера.");
-      }
+      const activeOnly = !currentShowLocked && ['/api/v1/users/trackers', '/api/v1/users/administrators'].includes(validEndpoint);
+      const load = activeOnly ? loadActiveMembers : loadUserPage;
+      const result = await load(requestPage, currentPage, currentSize, hasSearchQuery);
+      if (generation.current !== request) return;
+      setAllTrackers(result.content);
+      setTotalPages(result.totalPages);
+      setTotalElements(result.totalElements);
     } catch (err) {
+      if (generation.current !== request) return;
       console.error("Ошибка при загрузке пользователей:", err);
       setError(err.message);
       setAllTrackers([]);

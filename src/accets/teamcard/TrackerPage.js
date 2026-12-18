@@ -6,11 +6,12 @@ import { StatusLabel } from '../app-shell/TrackerIcon';
 import { useGetUserInfo } from '../../services/util';
 import { fetchStreams, fetchTrackers } from '../../services/requests';
 import { withTrackerNames } from '../../services/team-tracker-names';
+import { withLastMeetingStatus } from '../../services/last-meeting-status';
 import { backendURLBackend, backendURLMeeting } from '../../services/constants';
 import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
 import { getPrimaryRole } from '../../utils/user-role';
 import { orderTrackerTeams, paginateTrackerTeams } from './trackerTeamOrder';
-import { getStreamStatus } from '../stream-page/stream-status';
+import { getStreamStatus, getStreamLifecycle } from '../stream-page/stream-status';
 import './TrackerPage.css';
 import { readAllPages } from '../../services/read-all-pages';
 import usePaginationScroll from '../hooks/usePaginationScroll';
@@ -31,17 +32,15 @@ async function catalog(request) {
   return readAllPages(request);
 }
 
-export function teamFilters({ query, status, stream, tracker, mine, username, admin, completed, markets, trls, years, today }) {
+export function teamFilters({ query, stream, tracker, mine, username, admin, completed, markets, trls, years, today }) {
   const filters = [];
   if (query.trim()) filters.push({ fieldName: 'name', type: 'LIKE', value: query.trim() });
-  if (status) filters.push({ fieldName: 'status', type: 'EQ', value: status });
   if (stream) filters.push({ fieldName: 'streams.name', type: 'EQ', value: stream });
   let targetUser = username;
   if (admin) targetUser = tracker || (mine ? username : '');
   if (targetUser) filters.push({ fieldName: 'username', type: 'EQ', value: targetUser });
   if (!completed) {
-    filters.push({ fieldName: 'streams.startDate', type: 'LTE', value: today },
-      { fieldName: 'streams.endDate', type: 'GTE', value: today });
+    filters.push({ fieldName: 'streams.endDate', type: 'GTE', value: today });
   }
   if (markets.length) filters.push({ fieldName: 'ntiMarkets.name', type: 'IN', values: markets });
   if (trls.length) filters.push({ fieldName: 'readinessLevel', type: 'IN', values: trls });
@@ -49,16 +48,15 @@ export function teamFilters({ query, status, stream, tracker, mine, username, ad
   return filters;
 }
 
-async function nextMeeting(teamId, signal, page = 0) {
-    const params = new URLSearchParams({ teamCardId: teamId, page, size: 100, sort: 'startDate,asc' });
-    const response = await fetch(`${backendURLMeeting}/api/v1/meetings?${params}`, { credentials: 'include', signal });
-    if (!response.ok) throw new Error('Не удалось загрузить встречи');
-    const data = await response.json();
-    const upcoming = (data.content || []).filter(meeting => meeting.status === 'SCHEDULED' && new Date(meeting.startDate) > new Date())
-      .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
-    if (upcoming.length) return upcoming[0].startDate;
-    const count = data.page?.totalPages || data.totalPages || 1;
-    return page + 1 < count ? nextMeeting(teamId, signal, page + 1) : null;
+async function meetingSummary(card, signal) {
+  const meetings = await readAllPages(page => {
+    const params = new URLSearchParams({ teamCardId: card.id, page, size: 100, sort: 'startDate,asc' });
+    return fetch(`${backendURLMeeting}/api/v1/meetings?${params}`, { credentials: 'include', signal });
+  });
+  const upcoming = meetings.filter(meeting => meeting.status === 'SCHEDULED' && new Date(meeting.startDate) > new Date())
+    .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+  const [team] = withLastMeetingStatus([card], meetings.map(meeting => ({ ...meeting, teamId: card.id })));
+  return { next: upcoming[0]?.startDate ?? null, status: team.status };
 }
 
 function teamHeading(selectedTracker, admin) {
@@ -67,13 +65,7 @@ function teamHeading(selectedTracker, admin) {
 }
 
 function teamStatus(card) {
-  if (card.passive) return 'Отчислена';
-  if (card.enabled === false) return 'Завершена';
   return statuses[card.status] || 'Нет статуса';
-}
-
-function activeTeamStatus(card) {
-  return card.enabled === false ? 'CLOSED' : card.status;
 }
 
 async function loadTrackerNames(cards, trackers, isActive, onNames) {
@@ -92,7 +84,7 @@ function nextMeetingLabel(date) {
 async function loadNextMeetings(list, signal, isActive, onBatch, offset = 0) {
   if (!isActive() || offset >= list.length) return;
   const batch = list.slice(offset, offset + meetingBatchSize);
-  const dates = await Promise.allSettled(batch.map(card => nextMeeting(card.id, signal)));
+  const dates = await Promise.allSettled(batch.map(card => meetingSummary(card, signal)));
   if (!isActive()) return;
   onBatch(Object.fromEntries(dates.flatMap((result, index) =>
     result.status === 'fulfilled' ? [[batch[index].id, result.value]] : [])));
@@ -120,7 +112,7 @@ export default function TrackerPage() {
   const [attempt, setAttempt] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [totalElements, setTotalElements] = useState(null);
-  const [nextDates, setNextDates] = useState({});
+  const [summaries, setSummaries] = useState({});
   const [collapsed, setCollapsed] = useState(() => readSession('trackme.teamGroups.collapsed'));
   const [expanded, setExpanded] = useState(() => {
     const saved = readSession('trackerPageState');
@@ -144,7 +136,7 @@ export default function TrackerPage() {
   if (admin && !selectedTracker && !mine) orderMode = 'all';
   if (selectedStream) orderMode = 'stream';
   const streamName = streams.find(stream => String(stream.id) === selectedStream)?.name || '';
-  const filters = JSON.stringify(teamFilters({ query, status, stream: streamName, tracker: selectedTracker, mine, username, admin,
+  const filters = JSON.stringify(teamFilters({ query, stream: streamName, tracker: selectedTracker, mine, username, admin,
     completed, passive, markets, trls, years, today: todayKey() }));
   const marketOptions = [...new Map(streams.flatMap(stream => (stream.ntiMarkets || []).map(market => [market.name, market]))).values()];
   const yearOptions = [...new Set(streams.map(stream => stream.startDate?.slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
@@ -185,7 +177,7 @@ export default function TrackerPage() {
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    setNextDates({});
+    setSummaries({});
     const cacheKey = JSON.stringify([admin, username, filters, attempt]);
     // ponytail: the backend allowlist has no passive filter. Read all matching pages before
     // client-side passive filtering and whole-stream pagination; replace this join when server filtering is added.
@@ -200,8 +192,22 @@ export default function TrackerPage() {
       });
     requestCards.then(async items => {
       if (!active) return;
-      cardCache.current = { key: cacheKey, items };
-      const available = [...new Map(items.map(card => [card.id, card])).values()].filter(card => passive || !card.passive);
+      if (cardCache.current?.key !== cacheKey) cardCache.current = { key: cacheKey, items, history: {} };
+      const candidates = withLastMeetingStatus([...new Map(items.map(card => [card.id, card])).values()].filter(card => passive || !card.passive));
+      // The server filters by the last edited report, not necessarily the latest meeting.
+      const { history } = cardCache.current;
+      // A scheduled meeting may have started since this page's history was cached.
+      Object.keys(history).forEach(id => {
+        if (history[id].next && new Date(history[id].next) <= new Date()) delete history[id];
+      });
+      const missing = card => !Object.hasOwn(history, card.id);
+      if (status) {
+        await loadNextMeetings(candidates.filter(missing), controller.signal, () => active, batch => Object.assign(history, batch));
+        if (!active) return;
+        if (candidates.some(missing)) throw new Error('Не удалось загрузить встречи для фильтра по статусу. Повторите попытку.');
+      }
+      setSummaries({ ...history });
+      const available = status ? candidates.filter(card => history[card.id].status === status) : candidates;
       const streamPages = paginateTrackerTeams(available, streams, todayKey(), streamsPerPage, { mode: orderMode, streamId: selectedStream });
       const pages = streamPages.length;
       if (page >= pages) {
@@ -221,11 +227,13 @@ export default function TrackerPage() {
       setLoading(false);
       // ponytail: a large stream stays on one page; read at most 18 histories in parallel
       // until the team-list DTO exposes nextMeeting.
-      await loadNextMeetings(list, controller.signal, () => active,
-        dates => setNextDates(previous => ({ ...previous, ...dates })));
+      if (!status) await loadNextMeetings(list.filter(missing), controller.signal, () => active, batch => {
+        Object.assign(history, batch);
+        setSummaries(previous => ({ ...previous, ...batch }));
+      });
     }).catch(error_ => { if (active) { setError(error_.message || 'Не удалось загрузить команды'); setLoading(false); } });
     return () => { active = false; controller.abort(); };
-  }, [role, username, admin, page, filters, attempt, setParams, passive, selectedStream, streamName, catalogLoaded, streams, orderMode, trackers]);
+  }, [role, username, admin, page, filters, attempt, setParams, passive, selectedStream, streamName, catalogLoaded, streams, orderMode, trackers, status]);
 
   useEffect(() => {
     function refresh() { if (document.visibilityState === 'visible') setAttempt(value => value + 1); }
@@ -288,11 +296,12 @@ export default function TrackerPage() {
     if (!cards.length) return <div className="tm-admin-teams-empty"><h2>{activeFilters ? 'Ничего не найдено' : 'Пока нет команд'}</h2><p>{activeFilters ? 'Измените условия поиска или сбросьте фильтры.' : 'Создайте команду, чтобы начать работу.'}</p></div>;
     return <div className="tm-admin-team-groups">{groups.map(group => {
           const shown = expanded[group.key] ? group.cards : group.cards.slice(0, 5);
-          const finished = group.stream.active === false || Boolean(group.stream.endDate && group.stream.endDate < todayKey());
+          const lifecycle = getStreamLifecycle(group.stream);
+          const finished = lifecycle.key === 'completed';
           return <section className="tm-admin-team-group" key={group.key}>
             <h2><button type="button" aria-expanded={!collapsed[group.key]} aria-controls={`teams-${group.key}`} onClick={() => toggleGroup(group.key)}>
               <span><strong>{group.stream.name || 'Без потока'}</strong><small>Команд на странице: {group.cards.length}
-                {group.stream.startDate && ` · ${shortDate(group.stream.startDate)} – ${shortDate(group.stream.endDate)}`}{finished && ' · Завершён'}</small></span>
+                {group.stream.startDate && ` · ${shortDate(group.stream.startDate)} – ${shortDate(group.stream.endDate)}`}{lifecycle.key !== 'active' && ` · ${lifecycle.label}`}</small></span>
               <span aria-hidden="true">{collapsed[group.key] ? '+' : '−'}</span></button></h2>
             {!collapsed[group.key] && <div id={`teams-${group.key}`}>
               <table className={`tm-admin-team-table${admin ? ' tm-admin-team-table-with-tracker' : ''}`} id={`teams-table-${group.key}`}><caption className="tm-admin-teams-sr">Команды потока {group.stream.name || 'Без потока'}</caption>
@@ -300,15 +309,19 @@ export default function TrackerPage() {
                 <thead><tr><th scope="col">Команда</th>{admin && <th scope="col">Трекер</th>}<th scope="col">Статус последней встречи</th><th scope="col">Оценка</th><th scope="col">Встречи</th><th className="tm-admin-team-next" scope="col">Следующая встреча</th><th scope="col"><span className="tm-admin-teams-sr">Действия</span></th></tr></thead>
                 <tbody>{shown.map(card => {
                   const state = { from: location.pathname + location.search + location.hash, returnState: location.state, page, returnCardId: card.id };
-                  const date = nextDates[card.id];
-                  const canEdit = !finished && (admin || (!card.passive && card.enabled !== false));
+                  const summary = summaries[card.id];
+                  const date = summary?.next;
+                  const latest = summary || card;
+                  const canEdit = role === 'SUPER_ADMIN' || (!finished && (admin || (!card.passive && card.enabled !== false)));
                   const editParams = new URLSearchParams();
                   if (card.userId) editParams.set('userId', card.userId);
                   const editQuery = editParams.size ? '?' + editParams : '';
                   return <tr key={card.id} id={`team-${card.id}`} data-card-id={card.id}>
-                    <th scope="row"><Link to={`/teamcard/${card.id}`} state={state} onClick={() => remember(card)}>{card.name}</Link></th>
+                    <th scope="row"><Link to={`/teamcard/${card.id}`} state={state} onClick={() => remember(card)}>{card.name}</Link>
+                      {card.passive && <StatusLabel status="PASSIVE" className="tm-team-lifecycle">Отчислена</StatusLabel>}
+                    </th>
                     {admin && <td data-label="Трекер">{card.username ? <Link to={`/profile/${encodeURIComponent(card.username)}`}>{card.trackerFullName || 'Имя не указано'}</Link> : '—'}</td>}
-                    <td data-label="Статус последней встречи"><StatusLabel status={card.passive ? 'PASSIVE' : activeTeamStatus(card)} className={`tm-admin-team-status tm-admin-team-status-${card.passive ? 'passive' : card.status}`}>{teamStatus(card)}</StatusLabel></td>
+                    <td data-label="Статус последней встречи"><StatusLabel status={latest.status} className="tm-admin-team-status">{teamStatus(latest)}</StatusLabel></td>
                     <td data-label="Оценка">{card.averageGrade == null || !Number.isFinite(Number(card.averageGrade)) ? '—' : Number(card.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td data-label="Встречи">{card.meetingsCompletedCount ?? '—'}{group.stream.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
                     <td className="tm-admin-team-next" data-label="Следующая встреча">{nextMeetingLabel(date)}</td>

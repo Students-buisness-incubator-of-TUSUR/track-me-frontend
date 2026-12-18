@@ -506,11 +506,9 @@ describe("Initial render", () => {
   it("renders all meetings sorted by number", async () => {
     renderTeamCard();
     await waitForLoad();
-    await waitFor(() => {
-      expect(screen.getByText("Встреча 1")).toBeInTheDocument();
-      expect(screen.getByText("Встреча 2")).toBeInTheDocument();
-      expect(screen.getByText("Встреча 3")).toBeInTheDocument();
-    });
+    const dates = await screen.findAllByTitle('Изменить дату встречи');
+    expect(dates.map(button => button.querySelector('strong').textContent)).toEqual(['№1 1 мар', '№2 1 апр', '№3 1 май']);
+    expect(dates[0].querySelector('small')).toHaveTextContent('10:00');
   });
 
   it("renders stream info panel with name and team count", async () => {

@@ -85,26 +85,26 @@ test.each(["ADMIN", "SUPER_ADMIN"])("%s sorts all server pages into three whole 
     expect(teamRequests().every(([input]) => new URL(input).searchParams.get("size") === "100")).toBe(true);
     fireEvent.click(screen.getByRole("checkbox", { name: "Показывать отчисленные команды" }));
     await screen.findByText("Всего команд: 7");
-    expect(renderedIds()).toEqual(["birch", "vega", "alpha", "zenit", "omega", "third"]);
+    expect(renderedIds()).toEqual(["vega", "alpha", "zenit", "birch", "omega", "third"]);
     fireEvent.click(screen.getByRole("button", { name: "Далее" }));
     await screen.findByRole("link", { name: "Четвёртая" });
     expect(renderedIds()).toEqual(["fourth"]);
     fireEvent.click(screen.getByRole("button", { name: "Назад" }));
     await screen.findByRole("link", { name: "Берёза" });
-    expect(renderedIds()).toEqual(["birch", "vega", "alpha", "zenit", "omega", "third"]);
+    expect(renderedIds()).toEqual(["vega", "alpha", "zenit", "birch", "omega", "third"]);
 });
 
 test.each(["ADMIN", "SUPER_ADMIN"])("%s keeps refreshed rating order from the server", async (role) => {
     let cards = example;
     renderList(role, () => cards, 1, "/all-team-cards?passive=1");
     await screen.findByText("Берёза");
-    expect(renderedIds()).toEqual(["birch", "vega", "alpha", "zenit", "omega"]);
+    expect(renderedIds()).toEqual(["vega", "alpha", "zenit", "birch", "omega"]);
 
     cards = [{ ...example[3], averageGrade: 0.99 }, ...example.slice(0, 3), example[4]];
     fireEvent(document, new Event("visibilitychange"));
 
     await waitFor(() => expect(renderedIds())
-        .toEqual(["zenit", "birch", "vega", "alpha", "omega"]));
+        .toEqual(["zenit", "vega", "alpha", "birch", "omega"]));
     expect(teamRequests().length).toBeGreaterThan(1);
 });
 

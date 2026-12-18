@@ -15,6 +15,13 @@ beforeEach(() => { jest.clearAllMocks(); global.fetch = jest.fn(); fetchTeams.mo
 
 
 
+test('opens completed stream settings without a renewal notice', () => {
+  render(<MemoryRouter><StreamSettings stream={{ ...stream, startDate: '2020-01-01', endDate: '2020-12-31' }} /></MemoryRouter>);
+  expect(screen.queryByText(/Это продлит поток/)).not.toBeInTheDocument();
+  expect(screen.getByText('Данные потока')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Удалить поток' })).toBeEnabled();
+});
+
 test('requires both deletion steps and the exact stream name, then verifies 404', async () => {
   global.fetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, status: 404 });
   render(<MemoryRouter><StreamSettings stream={stream} onUpdated={jest.fn()} /></MemoryRouter>);

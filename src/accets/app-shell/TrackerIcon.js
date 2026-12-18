@@ -19,7 +19,7 @@ const statusIcons = { OK: 'OK', WITH_ISSUES: 'WITH_ISSUES', MANY_ISSUES: 'MANY_I
 
 export function StatusLabel({ status, className = '', children }) {
   const icon = Object.hasOwn(statusIcons, status) ? statusIcons[status] : null;
-  return <span className={`tm-status-label ${className}`}>
+  return <span className={`tm-status-label ${className}`} data-status={status}>
     {icon && <TrackerIcon name={icon} />}{children}
   </span>;
 }

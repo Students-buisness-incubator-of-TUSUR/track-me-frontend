@@ -17,6 +17,7 @@
 .tm-directory-name { color: #1f1b20; text-decoration: none; font-weight: 600; }
 .tm-directory-name:hover { color: #8338eb; text-decoration: underline; }
 .tm-directory-table small { display: block; margin-top: 6px; color: #726b7a; }
+.tm-directory-role { display: inline-block; max-width: 100%; margin-top: 8px; padding: 4px 8px; border-radius: 6px; background: #f4edff; color: #6821bc; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .tm-directory-pending { display: inline-block; font-size: 12px; margin-top: 8px; border-radius: 6px; padding: 4px 8px; color: #674111; background: #fff4d7; }
 .tm-directory-actions { position: relative; }
 .tm-directory-actions summary { list-style: none; display: grid; place-items: center; min-width: 44px; min-height: 44px; border: 1px solid #8c8496; border-radius: 12px; cursor: pointer; font-weight: 700; font-size: 20px; }

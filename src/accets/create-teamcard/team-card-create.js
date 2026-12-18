@@ -4,6 +4,7 @@ import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { teamReturnTarget } from '../../utils/team-navigation';
 import AppShell from '../app-shell/AppShell';
+import { canAssignTeam } from '../stream-page/stream-status';
 import { fetchStreams, fetchTrackers, fetchUserInfo } from '../../services/requests';
 import { backendURLBackend } from '../../services/constants';
 import { getCsrfConfigForFetch } from '../../utils/csrf-utils';
@@ -26,7 +27,7 @@ function marketValidationError(markets, allowedMarkets) {
 }
 function validateTeamForm(form, selectedStream, admin, selectedTracker, markets, allowedMarkets) {
   const invalid = {};
-  if (!selectedStream) invalid.streamId = 'Выберите активный поток';
+  if (!selectedStream) invalid.streamId = 'Выберите поток';
   if (!form.name.trim()) invalid.name = 'Введите название команды';
   if (admin && !selectedTracker) invalid.tracker = 'Выберите трекера из списка';
   const marketError = marketValidationError(markets, allowedMarkets);
@@ -184,19 +185,16 @@ export default function TeamCard({
           });
         }) : Promise.resolve([])]);
         if (request !== generation.current) return;
-        const today = new Date();
-        const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-        const active = streamList.filter(stream => {
-          return stream.active === true && (!stream.endDate || stream.endDate >= todayKey);
-        });
-        setStreams(active);
+        const available = streamList.filter(stream =>
+          (isAdmin || stream.active === true) && canAssignTeam(stream));
+        setStreams(available);
         setTrackers(trackerList.filter(tracker => {
           return tracker.enabled === true;
         }));
         setForm(previous => {
           return {
             ...previous,
-            streamId: previous.streamId || (active.some(stream => {
+            streamId: previous.streamId || (available.some(stream => {
               return String(stream.id) === String(initialStreamId);
             }) ? String(initialStreamId) : '')
           };

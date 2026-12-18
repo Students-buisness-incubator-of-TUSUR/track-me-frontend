@@ -8,6 +8,15 @@ const request = { id: 'r1', fullName: 'Анна', requestedRole: 'TRACKER', emai
 const admin = { ...request, id: 'r2', fullName: 'Иван', requestedRole: 'ADMIN' };
 function mount(props) { return render(<MemoryRouter><RegistrationRequestsPage {...props} /></MemoryRouter>); }
 
+test.each([false, true])('shows an explicit role for each pending applicant (embedded=%s)', embedded => {
+  mount({ requests: [request, admin], embedded });
+  expect(screen.getByText('Роль: Трекер')).toBeInTheDocument();
+  expect(screen.getByText('Роль: Администратор')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Администраторы · 1' }));
+  expect(screen.queryByText('Роль: Трекер')).not.toBeInTheDocument();
+  expect(screen.getByText('Роль: Администратор')).toBeInTheDocument();
+});
+
 test('unavailable data is not presented as an empty list', () => {
   mount({});
   expect(screen.getByText('Заявки сейчас недоступны')).toBeInTheDocument();

@@ -6,8 +6,9 @@ import AppShell from '../app-shell/AppShell';
 import { StatusLabel } from '../app-shell/TrackerIcon';
 import Dialog from '../app-shell/Dialog';
 import { loadTrackerDashboard } from './TrackerMeetingsPage';
+import { withLastMeetingStatus } from '../../services/last-meeting-status';
 import { orderTrackerTeams } from '../teamcard/trackerTeamOrder';
-import { getStreamStatus } from '../stream-page/stream-status';
+import { getStreamLifecycle, getStreamStatus } from '../stream-page/stream-status';
 import './MyTeamsPage.css';
 
 const statuses = { OK: 'Всё хорошо', WITH_ISSUES: 'Есть проблемы', MANY_ISSUES: 'Серьёзные проблемы' };
@@ -28,6 +29,7 @@ function streamDescription(group) {
     }
   }
   if (group.finished) parts.push('Завершён');
+  if (group.planned) parts.push('Планируется');
   return parts.join(' · ');
 }
 
@@ -38,12 +40,13 @@ export function groupTrackerTeams(teams, { query = '', status = '', stream = '',
   for (const team of ordered) {
     const primary = team._primaryStream;
     const key = team._streamKey || 'unassigned';
-    const finished = primary && (primary.active === false || getStreamStatus(primary.startDate, primary.endDate, now).key === 'completed');
+    const lifecycle = primary && getStreamLifecycle(primary, now).key;
+    const finished = lifecycle === 'completed';
     if (teamHidden(team, finished, completed, passive)) continue;
     if (query && !team.name?.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))) continue;
     if (status && !status.split(',').includes(team.status)) continue;
     if (stream && key !== stream) continue;
-    if (!groups.has(key)) groups.set(key, { key, stream: primary, finished, teams: [] });
+    if (!groups.has(key)) groups.set(key, { key, stream: primary, finished, planned: lifecycle === 'planned', teams: [] });
     groups.get(key).teams.push(team);
   }
   return [...groups.values()];
@@ -122,7 +125,9 @@ export default function MyTeamsPage() {
     let active = true;
     setLoading(true);
     setError(false);
-    loadTrackerDashboard().then(result => { if (active) setData(result); })
+    loadTrackerDashboard().then(result => {
+      if (active) setData({ ...result, teams: withLastMeetingStatus(result.teams, result.meetings) });
+    })
       .catch(() => { if (active) setError(true); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -208,9 +213,11 @@ export default function MyTeamsPage() {
               .sort((a, b) => new Date(a.startDate) - new Date(b.startDate))[0];
             const done = team.meetingsCompletedCount ?? meetings.filter(meeting => ['COMPLETED', 'FINALLY_COMPLETED'].includes(meeting.status)).length;
             return <tr key={team.id}>
-              <th scope="row"><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link></th>
-              <td data-label="Статус последней встречи"><StatusLabel status={team.passive ? 'PASSIVE' : team.status} className={`tm-team-status tm-team-status-${team.passive ? 'passive' : team.status}`}>
-                {team.passive ? 'Отчислена' : statuses[team.status] || 'Нет статуса'}</StatusLabel></td>
+              <th scope="row"><Link to={`/teamcard/${team.id}`} state={teamNavigation}>{team.name}</Link>
+                {team.passive && <StatusLabel status="PASSIVE" className="tm-team-lifecycle">Отчислена</StatusLabel>}
+              </th>
+              <td data-label="Статус последней встречи"><StatusLabel status={team.status} className={`tm-team-status tm-team-status-${team.status}`}>
+                {statuses[team.status] || 'Нет статуса'}</StatusLabel></td>
               <td data-label="Оценка">{team.averageGrade == null ? '—' : Number(team.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
               <td data-label="Встречи">{done}{group.stream?.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
               <td data-label="Следующая встреча">{next ? new Date(next.startDate).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'не запланирована'}</td>

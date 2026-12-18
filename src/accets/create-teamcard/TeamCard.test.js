@@ -50,6 +50,18 @@ test('preselects an active stream from the surrounding stream page and assigns t
   expect(fetchTrackers).not.toHaveBeenCalled();
 });
 
+test.each(['ADMIN', 'SUPER_ADMIN'])('%s can select planned streams but not archived ones', async role => {
+  fetchUserInfo.mockResolvedValue(response({ ...currentUser, roles: [role] }));
+  fetchStreams.mockResolvedValue(response({ content: [
+    { ...stream, id: 'next', startDate: '2099-01-01', active: false },
+    { ...stream, id: 'old', name: 'Архив', endDate: '2020-01-01', active: false },
+  ] }));
+  mount({ initialStreamId: 'old' });
+  expect(await screen.findByRole('combobox', { name: 'Поток *' })).toHaveValue('');
+  expect(screen.queryByRole('option', { name: 'Архив' })).not.toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Осень' })).toHaveValue('next');
+});
+
 test('does not offer completed or inactive streams and reads every stream page', async () => {
   fetchStreams.mockResolvedValueOnce(response({ content: [stream, { ...stream, id: 'inactive', name: 'Неактивный', active: false }], page: { totalPages: 2 } }))
     .mockResolvedValueOnce(response({ content: [{ ...stream, id: 'old', name: 'Завершённый', endDate: '2020-01-01' }], page: { totalPages: 2 } }));

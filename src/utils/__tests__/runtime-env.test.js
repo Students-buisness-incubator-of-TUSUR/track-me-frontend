@@ -3,14 +3,24 @@ import { getBackendUri } from '../runtime-env';
 
 describe('getBackendUri', () => {
   const originalEnv = process.env.REACT_APP_BACKEND_URI;
+  const originalMode = process.env.NODE_ENV;
 
   afterEach(() => {
+    process.env.NODE_ENV = originalMode;
     delete window._env_;
     if (originalEnv === undefined) {
       delete process.env.REACT_APP_BACKEND_URI;
     } else {
       process.env.REACT_APP_BACKEND_URI = originalEnv;
     }
+  });
+
+  test('uses the OAuth callback host for the old dev gateway only during local development', () => {
+    process.env.REACT_APP_BACKEND_URI = 'https://api.trackme.test.startup-poligon.com';
+    process.env.NODE_ENV = 'development';
+    expect(getBackendUri()).toBe('https://trackme.test.startup-poligon.com');
+    process.env.NODE_ENV = 'production';
+    expect(getBackendUri()).toBe(process.env.REACT_APP_BACKEND_URI);
   });
 
   test('prefers runtime config from window._env_', () => {

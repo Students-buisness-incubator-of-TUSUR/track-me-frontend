@@ -1,5 +1,6 @@
 import { getPrimaryRole } from '../../utils/user-role';
 import { useWorkspaceRole } from '../organizations/OrganizationWorkspaceContext';
+import { canAssignTeam } from '../stream-page/stream-status';
 import { workspaceFetch as fetch } from '../../services/organization-workspace-fetch';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -63,6 +64,20 @@ function ratingClass(grade) {
   if (grade >= 0.26) return 'team-card_rating-yellow';
   return 'team-card_rating-red';
 }
+const shortMonths = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+
+function MeetingDate({ meeting, onEdit }) {
+  const date = new Date(meeting.startDate);
+  return <button type="button" className="team-card_meeting-date team-card_meeting-text"
+    title="Изменить дату встречи" onClick={event => {
+      event.stopPropagation();
+      onEdit(meeting.id, meeting.startDate);
+    }}>
+    <strong>№{meeting.number} {date.getDate()} {shortMonths[date.getMonth()]}</strong>
+    <small>{date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</small>
+  </button>;
+}
+
 const TeamCard = () => {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -487,10 +502,9 @@ const checkNtiMarketsMatchWithStream = (streamId, marketIds) => {
         .then((data) => {
           const allStreams = Array.isArray(data.content) ? data.content : [];
 
-          // Фильтруем: активные потоки + текущий поток команды (если есть)
           const currentTeamStreamId = teamData.streams?.[0]?.id;
           const filteredStreams = allStreams.filter(stream =>
-            stream.active === true || stream.id === currentTeamStreamId
+            canAssignTeam(stream) || stream.id === currentTeamStreamId
           );
 
           const streamsWithNames = filteredStreams.map((s) => ({
@@ -1308,7 +1322,6 @@ return (
             </div>
             <div className="team-card_meetings-container">
               <h2>Встречи {!meetingsError && (!meetingsLoading || meetings.length > 0) && <span className="team-card_count">{meetings.length}</span>}</h2>
-              {!meetingsError && meetings.length > 0 && <div className="team-card_meetings-columns" aria-hidden="true"><span>Дата</span><span>Встреча</span><span>Статус команды</span></div>}
               <div className="team-card_meetings-list">
                 {meetingsLoading && <output>Загружаем встречи…</output>}
                 {meetingsError && <div className="team-card_meetings-error" role="alert"><TrackerIcon name="WITH_ISSUES" />
@@ -1363,18 +1376,9 @@ return (
                   </div>
                 ) : (
                   <div key={meeting.id} className="team-card_meeting-row">
-                    <button
-                      className="team-card_meeting-date team-card_meeting-text"
-                      onClick={(e) => { e.stopPropagation(); handleDateChange(meeting.id, meeting.startDate); }}
-                    >
-                      {new Date(meeting.startDate).toLocaleDateString('ru-RU', {
-                        day: '2-digit',
-                        month: '2-digit'
-                      })}
-                      <small>{new Date(meeting.startDate).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</small>
-                    </button>
+                    <MeetingDate meeting={meeting} onEdit={handleDateChange} />
                     <button className={`team-card_meetings-button team-card_meeting-text ${getMeetingStatusClass(meeting.status)}`} onClick={() => handleMeetingClick(meeting)}>
-                      <span>Встреча {meeting.number}</span>
+                      <span className="team-card_meeting-sr">Встреча {meeting.number}</span>
                       <StatusLabel status={meeting.status} className="team-card_meeting-status-label">{meetingStatusLabels[meeting.status] || "Статус не указан"}</StatusLabel>
                     </button>
                     <span className={`team-card_team-status team-card_status-value team-card_status-${meeting.teamStatus}`}>{teamStatusLabels[meeting.teamStatus] && <TrackerIcon name={meeting.teamStatus} />}{teamStatusLabels[meeting.teamStatus] || "—"}</span>

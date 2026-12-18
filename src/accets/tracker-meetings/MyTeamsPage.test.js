@@ -55,6 +55,16 @@ function mount(url = '/team-cards') {
   return render(<MemoryRouter initialEntries={[url]}><MyTeamsPage /><Location /></MemoryRouter>);
 }
 
+test('planned groups stay visible and expulsion does not replace the meeting status', async () => {
+  const future = { ...current, startDate: '2099-01-01', active: false };
+  loadTrackerDashboard.mockResolvedValue({ teams: [{ ...teams[3], name: 'Проект', streams: [future] }], meetings: [] });
+  mount('/team-cards?passive=1');
+  const link = await screen.findByRole('link', { name: 'Проект' });
+  expect(screen.getByText(/Планируется/)).toBeInTheDocument();
+  expect(within(link.closest('th')).getByText('Отчислена')).toBeInTheDocument();
+  expect(screen.getByRole('cell', { name: 'Всё хорошо' })).toBeInTheDocument();
+});
+
 test('restores URL filters, updates search immediately and remembers collapsed streams', async () => {
   loadTrackerDashboard.mockResolvedValue({ teams, meetings: [] });
   mount('/team-cards?status=WITH_ISSUES');

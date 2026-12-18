@@ -23,8 +23,8 @@ const compareNames = (first, second) => {
   });
 };
 
-export const compareTeamCards = (first, second, passiveLast = true) =>
-  (passiveLast ? Number(first.passive === true) - Number(second.passive === true) : 0) ||
+export const compareTeamCards = (first, second) =>
+  Number(first.passive === true) - Number(second.passive === true) ||
   (Number(second.averageGrade) || 0) - (Number(first.averageGrade) || 0) ||
   compareNames(first.name, second.name) ||
   String(first.id ?? '').localeCompare(String(second.id ?? ''));
@@ -78,9 +78,8 @@ export const orderTrackerTeams = (cards, streams, today, { mode = 'personal', st
     const streamIdOrder = streamKey(first.stream || {}).localeCompare(streamKey(second.stream || {}));
     if (streamIdOrder) return streamIdOrder;
 
-    // Keep streams intact. Personal active/selected-stream views put expelled teams last;
-    // inactive personal streams and "All teams" retain the combined rating order.
-    return compareTeamCards(first.card, second.card, mode === 'stream' || (mode === 'personal' && firstActive));
+    // Keep streams intact and expelled teams last in every group's rating order.
+    return compareTeamCards(first.card, second.card);
   });
 
   return {

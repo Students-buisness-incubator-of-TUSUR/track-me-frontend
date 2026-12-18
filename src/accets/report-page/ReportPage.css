@@ -52,7 +52,7 @@
 :is(.sort-icon, .mrep-icon-active) { color: #8338eb; white-space: nowrap; }
 .mrep-icon-inactive { color: #726b7a; }
 .mrep-text-wrap { white-space: pre-wrap; min-width: 170px; }
-.mrep-status { display: inline-block; border-radius: 6px; padding: 4px 8px; font-size: 12px; line-height: 18px; color: #5b5463; background: #f4f1fa; }
+.mrep-status { display: inline-flex; align-items: center; border-radius: 6px; padding: 4px 8px; font-size: 12px; line-height: 18px; color: #5b5463; background: #f4f1fa; }
 .mrep-status-green { color: #286043; background: #e6f5eb; }
 .mrep-status-yellow { color: #785315; background: #fff3d6; }
 .mrep-status-red { color: #a42636; background: #fde8ec; }
@@ -79,6 +79,9 @@
 .report-tracker-toolbar label { display: flex; gap: 8px; align-items: center; color: #726b7a; font-size: 12px; }
 .report-tracker-toolbar select { min-height: 44px; padding: 10px 14px; border: 1px solid #8c8496; border-radius: 12px; background: #fff; color: #1f1b20; font: inherit; }
 .report-tracker-table { min-width: 720px; }
+@media (min-width: 768px) {
+  .mrep-status { white-space: nowrap; }
+}
 @media (max-width: 1023px) { :is(.report-stat-grid, .mrep-stat-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
   :is(.Report-main, .mrep-main) { padding: 24px 16px 40px; }

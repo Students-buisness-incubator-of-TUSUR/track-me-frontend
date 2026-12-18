@@ -321,7 +321,7 @@ export default function TrackerPage() {
                       {card.passive && <StatusLabel status="PASSIVE" className="tm-team-lifecycle">Отчислена</StatusLabel>}
                     </th>
                     {admin && <td data-label="Трекер">{card.username ? <Link to={`/profile/${encodeURIComponent(card.username)}`}>{card.trackerFullName || 'Имя не указано'}</Link> : '—'}</td>}
-                    <td data-label="Статус последней встречи"><StatusLabel status={latest.status} className={`tm-admin-team-status tm-admin-team-status-${latest.status}`}>{teamStatus(latest)}</StatusLabel></td>
+                    <td data-label="Статус последней встречи"><StatusLabel status={latest.status} className="tm-admin-team-status">{teamStatus(latest)}</StatusLabel></td>
                     <td data-label="Оценка">{card.averageGrade == null || !Number.isFinite(Number(card.averageGrade)) ? '—' : Number(card.averageGrade).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td data-label="Встречи">{card.meetingsCompletedCount ?? '—'}{group.stream.meetingsCount ? ` из ${group.stream.meetingsCount}` : ''}</td>
                     <td className="tm-admin-team-next" data-label="Следующая встреча">{nextMeetingLabel(date)}</td>

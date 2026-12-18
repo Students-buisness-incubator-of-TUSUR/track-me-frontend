@@ -93,4 +93,3 @@
   .tm-hidden-streams { margin-top: 16px; }
 }
 .tm-team-status.tm-status-label::before { content: none; }
-.tm-team-status.tm-status-label > .tm-tracker-icon { color: var(--tm-status-color, #726b7a); }

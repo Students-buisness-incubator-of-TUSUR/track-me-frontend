@@ -70,6 +70,54 @@ test('renders the editable personal data card and saves only changed data', asyn
   expect(save).toBeDisabled();
 });
 
+test.each(['TRACKER', 'ADMIN'])('%s can disable reminders without filling in a missing phone', async role => {
+  const profile = { ...user, roles: [role], phoneNumber: null };
+  fetchUserInfo.mockResolvedValueOnce(response(profile))
+    .mockResolvedValueOnce(response({ ...profile, meetingRemindersEnabled: false }));
+  mount();
+  const checkbox = await screen.findByRole('checkbox', { name: /Получать напоминания о встречах/ });
+  expect(checkbox).toBeChecked();
+  expect(checkbox).toHaveAccessibleDescription(/Хотите получать .*за 3 дня и за 1 день до её начала\?/);
+  fireEvent.click(checkbox);
+  expect(checkbox).not.toBeChecked();
+  expect(checkbox).toHaveAccessibleDescription(/Включите, чтобы получать .*за 3 дня и за 1 день/);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Изменения сохранены');
+  expect(updateUserInfo).toHaveBeenCalledWith({ newUserData: { meetingRemindersEnabled: false } });
+  expect(checkbox).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+});
+
+test('restores a saved opt-out on cancel and saves re-enabling with profile changes', async () => {
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, meetingRemindersEnabled: false }))
+    .mockResolvedValueOnce(response({ ...user, meetingRemindersEnabled: true, fullName: 'Анна' }));
+  mount();
+  const checkbox = await screen.findByRole('checkbox');
+  expect(checkbox).not.toBeChecked();
+  fireEvent.click(checkbox);
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить изменения' }));
+  expect(checkbox).not.toBeChecked();
+  expect(updateUserInfo).not.toHaveBeenCalled();
+  fireEvent.click(checkbox);
+  fireEvent.change(await loaded(), { target: { value: 'Анна' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Изменения сохранены');
+  expect(updateUserInfo).toHaveBeenCalledWith({ newUserData: expect.objectContaining({
+    meetingRemindersEnabled: true, fullName: 'Анна',
+  }) });
+  expect(checkbox).toBeChecked();
+});
+
+test('keeps the reminder draft if the server did not save it', async () => {
+  mount();
+  const checkbox = await screen.findByRole('checkbox');
+  fireEvent.click(checkbox);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось подтвердить сохранение');
+  expect(checkbox).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled();
+});
+
 test('normalizes unchanged whitespace without making a write and restores a cancelled draft', async () => {
   mount();
   const name = await loaded();
@@ -146,6 +194,7 @@ test('leaves another user read-only and never uses the current-account update en
   expect(name).toHaveValue(other.fullName);
   expect(name).toHaveAttribute('readonly');
   expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Загрузить фото')).not.toBeInTheDocument();
   expect(fetchUserPhoto).not.toHaveBeenCalled();
   expect(updateUserInfo).not.toHaveBeenCalled();

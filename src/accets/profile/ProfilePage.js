@@ -34,7 +34,7 @@ function MeetingReminders({ checked, onChange, disabled }) {
       <label>
         <input type="checkbox" name="meetingRemindersEnabled" checked={checked}
           onChange={onChange} disabled={disabled} aria-describedby={hintId} />
-        Получать напоминания о встречах на email
+        <span>Получать напоминания о встречах на email</span>
       </label>
       <span id={hintId} role="tooltip">{hint}</span>
     </div>

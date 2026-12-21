@@ -108,14 +108,31 @@ test('restores a saved opt-out on cancel and saves re-enabling with profile chan
   expect(checkbox).toBeChecked();
 });
 
-test('keeps the reminder draft if the server did not save it', async () => {
+test('shows the default reminder setting when the server omits it after saving', async () => {
   mount();
   const checkbox = await screen.findByRole('checkbox');
   fireEvent.click(checkbox);
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось подтвердить сохранение');
-  expect(checkbox).not.toBeChecked();
-  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled();
+  expect(checkbox).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+});
+
+test('uses the saved profile when the server does not confirm the reminder change', async () => {
+  mount();
+  const name = await loaded();
+  const checkbox = await screen.findByRole('checkbox');
+  const save = screen.getByRole('button', { name: 'Сохранить' });
+  fireEvent.change(name, { target: { value: 'Анна Петрова' } });
+  fireEvent.click(checkbox);
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, fullName: 'Анна Петрова', meetingRemindersEnabled: true }));
+  fireEvent.click(save);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось подтвердить сохранение');
+  expect(checkbox).toBeChecked();
+  expect(save).toBeDisabled();
+  fireEvent.change(name, { target: { value: 'Черновик' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить изменения' }));
+  expect(name).toHaveValue('Анна Петрова');
 });
 
 test('normalizes unchanged whitespace without making a write and restores a cancelled draft', async () => {

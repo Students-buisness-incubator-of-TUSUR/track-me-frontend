@@ -256,12 +256,12 @@ export default function ProfilePage() {
         throw new Error('Данные отправлены, но проверить сохранение не удалось. Повторите загрузку профиля.');
       });
       if (generation.current !== request) return;
-      if (remindersChanged && fresh.meetingRemindersEnabled !== remindersEnabled) {
-        throw new Error('Не удалось подтвердить сохранение настройки напоминаний. Попробуйте ещё раз.');
-      }
       setCurrentUser(fresh);
       setUserData(fresh);
       setDraft(fresh);
+      if (remindersChanged && fresh.meetingRemindersEnabled !== remindersEnabled) {
+        throw new Error('Не удалось подтвердить сохранение настройки напоминаний. Попробуйте ещё раз.');
+      }
       setNotice('Изменения сохранены');
     } catch (error) {
       if (generation.current === request) setSaveError(error.message || 'Не удалось сохранить данные');

@@ -231,11 +231,14 @@ export default function ProfilePage() {
   async function save(event) {
     event.preventDefault();
     if (!ownProfile || !dirty || busy.current) return;
-    const errors = profileChanged ? validateProfile() : {};
-    setFieldErrors(errors);
+    const errors = validateProfile();
+    const firstError = Object.keys(errors)[0];
+    // Only the updated SSO accepts a reminder-only request for an incomplete profile.
+    const remindersOnly = Boolean(firstError) && !profileChanged && typeof userData.meetingRemindersEnabled === 'boolean';
+    setFieldErrors(remindersOnly ? {} : errors);
     setSaveError('');
-    if (Object.keys(errors).length) {
-      formRef.current?.elements.namedItem(Object.keys(errors)[0])?.focus();
+    if (firstError && !remindersOnly) {
+      formRef.current?.elements.namedItem(firstError)?.focus();
       return;
     }
     const request = generation.current;
@@ -243,7 +246,7 @@ export default function ProfilePage() {
     setSaving(true);
     setNotice('');
     try {
-      const newUserData = profileChanged ? { ...changes, avatarUrl: userData.avatarUrl || noUserPhoto } : {};
+      const newUserData = remindersOnly ? {} : { ...changes, avatarUrl: userData.avatarUrl || noUserPhoto };
       if (remindersChanged) newUserData.meetingRemindersEnabled = remindersEnabled;
       const response = await updateUserInfo({ newUserData });
       if (!response.ok) {

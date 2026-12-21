@@ -57,6 +57,9 @@ async function readProfile(response) {
   if (!data || typeof data.username !== 'string') throw new Error('Не удалось загрузить профиль');
   return data;
 }
+async function readOwnProfile() {
+  return readProfile(await fetchUserInfo({}));
+}
 export default function ProfilePage() {
   const teamNavigation = useTeamEntryState();
   const {
@@ -139,7 +142,7 @@ export default function ProfilePage() {
     async function load() {
       try {
         if (username && !isValidUsername(username)) throw new Error('Некорректное имя пользователя');
-        const user = await readProfile(await fetchUserInfo({}));
+        const user = await readOwnProfile();
         if (generation.current !== request) return;
         setCurrentUser(user);
         const target = !username || username === user.username ? user : await readProfile(await fetchUserInfo({
@@ -246,8 +249,8 @@ export default function ProfilePage() {
     setSaving(true);
     setNotice('');
     try {
-      const newUserData = remindersOnly ? {} : { ...changes, avatarUrl: userData.avatarUrl || noUserPhoto };
-      if (remindersChanged) newUserData.meetingRemindersEnabled = remindersEnabled;
+      const sentProfile = remindersOnly ? {} : { ...changes, avatarUrl: userData.avatarUrl || noUserPhoto };
+      const newUserData = remindersChanged ? { ...sentProfile, meetingRemindersEnabled: remindersEnabled } : sentProfile;
       const response = await updateUserInfo({ newUserData });
       if (!response.ok) {
         const body = await response.json().catch(() => {
@@ -255,7 +258,12 @@ export default function ProfilePage() {
         });
         throw new Error(body.message || 'Не удалось сохранить данные. Попробуйте ещё раз.');
       }
-      const fresh = await readProfile(await fetchUserInfo({})).catch(() => {
+      const fresh = await readOwnProfile().catch(() => {
+        // The profile was accepted, but only a successful read can confirm the reminder setting.
+        if (generation.current === request && !remindersOnly) {
+          setUserData(previous => ({ ...previous, ...sentProfile }));
+          setDraft(previous => ({ ...previous, ...sentProfile }));
+        }
         throw new Error('Данные отправлены, но проверить сохранение не удалось. Повторите загрузку профиля.');
       });
       if (generation.current !== request) return;

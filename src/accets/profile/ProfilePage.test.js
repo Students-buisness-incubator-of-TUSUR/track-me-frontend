@@ -216,6 +216,35 @@ test('does not claim verified saving if the read-back fails', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('проверить сохранение не удалось');
   expect(screen.queryByText('Изменения сохранены')).not.toBeInTheDocument();
   expect(name).toHaveValue('Новое имя');
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+});
+
+test.each(['HTTP', 'network'])('keeps accepted profile fields but leaves reminders unconfirmed after a %s read-back failure', async failure => {
+  mount();
+  const name = await loaded();
+  const checkbox = screen.getByRole('checkbox');
+  const save = screen.getByRole('button', { name: 'Сохранить' });
+  fireEvent.change(name, { target: { value: ' Анна Петрова ' } });
+  fireEvent.click(checkbox);
+  if (failure === 'HTTP') fetchUserInfo.mockResolvedValueOnce({ ok: false, status: 500 });
+  else fetchUserInfo.mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(save);
+  expect(await screen.findByRole('alert')).toHaveTextContent('проверить сохранение не удалось');
+  expect(checkbox).not.toBeChecked();
+  expect(save).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить изменения' }));
+  expect(name).toHaveValue('Анна Петрова');
+  expect(checkbox).toBeChecked();
+  expect(save).toBeDisabled();
+
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, fullName: 'Анна Петрова', meetingRemindersEnabled: false }));
+  fireEvent.click(checkbox);
+  fireEvent.click(save);
+  expect(await screen.findByRole('status')).toHaveTextContent('Изменения сохранены');
+  expect(updateUserInfo).toHaveBeenNthCalledWith(2, { newUserData: {
+    fullName: 'Анна Петрова', email: user.email, phoneNumber: user.phoneNumber,
+    avatarUrl: user.avatarUrl, meetingRemindersEnabled: false,
+  } });
 });
 
 test('prevents duplicate profile updates while saving', async () => {

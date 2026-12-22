@@ -25,6 +25,15 @@
 .tm-profile-field input[readonly] { color: #5b5463; background: #faf9fc; }
 .tm-profile-field input[aria-invalid="true"] { border-color: #d92d20; }
 .tm-profile-field input:disabled { cursor: wait; }
+.tm-profile-reminders { position: relative; width: fit-content; max-width: 100%; margin-top: 20px; }
+.tm-profile-reminders label { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 20px; cursor: pointer; }
+.tm-profile-reminders input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #8338eb; cursor: inherit; }
+.tm-profile-reminders [role="tooltip"] {
+  position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 1;
+  box-sizing: border-box; width: min(340px, 100%); padding: 10px 12px; border-radius: 8px;
+  background: #312a38; color: #fff; font-size: 13px; line-height: 18px; visibility: hidden;
+}
+.tm-profile-reminders:hover [role="tooltip"], .tm-profile-reminders:focus-within [role="tooltip"] { visibility: visible; }
 .tm-profile-hint { margin: 0; color: #726b7a; font-size: 13px; line-height: 18px; }
 .tm-profile-field-error { margin: 0; color: #b42318; font-size: 13px; line-height: 18px; }
 .tm-profile-photo-row + .tm-profile-field-error { margin: -12px 0 20px; }

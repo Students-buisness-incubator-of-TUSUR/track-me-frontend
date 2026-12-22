@@ -70,6 +70,108 @@ test('renders the editable personal data card and saves only changed data', asyn
   expect(save).toBeDisabled();
 });
 
+test.each(['TRACKER', 'ADMIN'])('%s sends the full normalized profile when only reminders change', async role => {
+  const profile = { ...user, roles: [role], fullName: ' Анна Смирнова ', email: ' anna@example.com ',
+    phoneNumber: '+7 (913) 555-12-34' };
+  fetchUserInfo.mockResolvedValueOnce(response(profile))
+    .mockResolvedValueOnce(response({ ...profile, meetingRemindersEnabled: false }));
+  mount();
+  const checkbox = await screen.findByRole('checkbox', { name: /Получать напоминания о встречах/ });
+  expect(checkbox).toBeChecked();
+  expect(checkbox).toHaveAccessibleDescription(/Хотите получать .*за 3 дня и за 1 день до её начала\?/);
+  fireEvent.click(checkbox);
+  expect(checkbox).not.toBeChecked();
+  expect(checkbox).toHaveAccessibleDescription(/Включите, чтобы получать .*за 3 дня и за 1 день/);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Изменения сохранены');
+  expect(updateUserInfo).toHaveBeenCalledWith({ newUserData: {
+    fullName: user.fullName, email: user.email, phoneNumber: user.phoneNumber,
+    avatarUrl: user.avatarUrl, meetingRemindersEnabled: false,
+  } });
+  expect(checkbox).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+});
+
+test.each(['TRACKER', 'ADMIN'])('%s can change reminders without a phone when the server supports it', async role => {
+  const profile = { ...user, roles: [role], phoneNumber: null, meetingRemindersEnabled: true };
+  fetchUserInfo.mockResolvedValueOnce(response(profile))
+    .mockResolvedValueOnce(response({ ...profile, meetingRemindersEnabled: false }));
+  mount();
+  fireEvent.click(await screen.findByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Изменения сохранены');
+  expect(updateUserInfo).toHaveBeenCalledWith({ newUserData: { meetingRemindersEnabled: false } });
+});
+
+test('sends the full profile when re-enabling reminders for a complete account', async () => {
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, meetingRemindersEnabled: false }))
+    .mockResolvedValueOnce(response({ ...user, meetingRemindersEnabled: true }));
+  mount();
+  fireEvent.click(await screen.findByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Изменения сохранены');
+  expect(updateUserInfo).toHaveBeenCalledWith({ newUserData: {
+    fullName: user.fullName, email: user.email, phoneNumber: user.phoneNumber,
+    avatarUrl: user.avatarUrl, meetingRemindersEnabled: true,
+  } });
+});
+
+test('requires a valid profile when the server does not expose the reminder setting', async () => {
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, phoneNumber: null }));
+  mount();
+  fireEvent.click(await screen.findByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(screen.getByText('Введите телефон: от 10 до 15 цифр')).toBeInTheDocument();
+  expect(updateUserInfo).not.toHaveBeenCalled();
+});
+
+test('restores a saved opt-out on cancel and saves re-enabling with profile changes', async () => {
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, meetingRemindersEnabled: false }))
+    .mockResolvedValueOnce(response({ ...user, meetingRemindersEnabled: true, fullName: 'Анна' }));
+  mount();
+  const checkbox = await screen.findByRole('checkbox');
+  expect(checkbox).not.toBeChecked();
+  fireEvent.click(checkbox);
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить изменения' }));
+  expect(checkbox).not.toBeChecked();
+  expect(updateUserInfo).not.toHaveBeenCalled();
+  fireEvent.click(checkbox);
+  fireEvent.change(await loaded(), { target: { value: 'Анна' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Изменения сохранены');
+  expect(updateUserInfo).toHaveBeenCalledWith({ newUserData: expect.objectContaining({
+    meetingRemindersEnabled: true, fullName: 'Анна',
+  }) });
+  expect(checkbox).toBeChecked();
+});
+
+test('shows the default reminder setting when the server omits it after saving', async () => {
+  mount();
+  const checkbox = await screen.findByRole('checkbox');
+  fireEvent.click(checkbox);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось подтвердить сохранение');
+  expect(checkbox).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+});
+
+test('uses the saved profile when the server does not confirm the reminder change', async () => {
+  mount();
+  const name = await loaded();
+  const checkbox = await screen.findByRole('checkbox');
+  const save = screen.getByRole('button', { name: 'Сохранить' });
+  fireEvent.change(name, { target: { value: 'Анна Петрова' } });
+  fireEvent.click(checkbox);
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, fullName: 'Анна Петрова', meetingRemindersEnabled: true }));
+  fireEvent.click(save);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось подтвердить сохранение');
+  expect(checkbox).toBeChecked();
+  expect(save).toBeDisabled();
+  fireEvent.change(name, { target: { value: 'Черновик' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить изменения' }));
+  expect(name).toHaveValue('Анна Петрова');
+});
+
 test('normalizes unchanged whitespace without making a write and restores a cancelled draft', async () => {
   mount();
   const name = await loaded();
@@ -114,6 +216,35 @@ test('does not claim verified saving if the read-back fails', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('проверить сохранение не удалось');
   expect(screen.queryByText('Изменения сохранены')).not.toBeInTheDocument();
   expect(name).toHaveValue('Новое имя');
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+});
+
+test.each(['HTTP', 'network'])('keeps accepted profile fields but leaves reminders unconfirmed after a %s read-back failure', async failure => {
+  mount();
+  const name = await loaded();
+  const checkbox = screen.getByRole('checkbox');
+  const save = screen.getByRole('button', { name: 'Сохранить' });
+  fireEvent.change(name, { target: { value: ' Анна Петрова ' } });
+  fireEvent.click(checkbox);
+  if (failure === 'HTTP') fetchUserInfo.mockResolvedValueOnce({ ok: false, status: 500 });
+  else fetchUserInfo.mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(save);
+  expect(await screen.findByRole('alert')).toHaveTextContent('проверить сохранение не удалось');
+  expect(checkbox).not.toBeChecked();
+  expect(save).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить изменения' }));
+  expect(name).toHaveValue('Анна Петрова');
+  expect(checkbox).toBeChecked();
+  expect(save).toBeDisabled();
+
+  fetchUserInfo.mockResolvedValueOnce(response({ ...user, fullName: 'Анна Петрова', meetingRemindersEnabled: false }));
+  fireEvent.click(checkbox);
+  fireEvent.click(save);
+  expect(await screen.findByRole('status')).toHaveTextContent('Изменения сохранены');
+  expect(updateUserInfo).toHaveBeenNthCalledWith(2, { newUserData: {
+    fullName: 'Анна Петрова', email: user.email, phoneNumber: user.phoneNumber,
+    avatarUrl: user.avatarUrl, meetingRemindersEnabled: false,
+  } });
 });
 
 test('prevents duplicate profile updates while saving', async () => {
@@ -146,6 +277,7 @@ test('leaves another user read-only and never uses the current-account update en
   expect(name).toHaveValue(other.fullName);
   expect(name).toHaveAttribute('readonly');
   expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Загрузить фото')).not.toBeInTheDocument();
   expect(fetchUserPhoto).not.toHaveBeenCalled();
   expect(updateUserInfo).not.toHaveBeenCalled();

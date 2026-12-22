@@ -24,6 +24,23 @@ const statusLabels = {
   MANY_ISSUES: 'Серьёзные проблемы'
 };
 const editableFields = ['fullName', 'email', 'phoneNumber'];
+function MeetingReminders({ checked, onChange, disabled }) {
+  const hintId = useId();
+  const hint = checked
+    ? 'Хотите получать напоминания о запланированной встрече на email за 3 дня и за 1 день до её начала?'
+    : 'Включите, чтобы получать напоминания о запланированной встрече на email за 3 дня и за 1 день до её начала.';
+  return (
+    <div className="tm-profile-reminders">
+      <label>
+        <input type="checkbox" name="meetingRemindersEnabled" checked={checked}
+          onChange={onChange} disabled={disabled} aria-describedby={hintId} />
+        <span>Получать напоминания о встречах на email</span>
+      </label>
+      <span id={hintId} role="tooltip">{hint}</span>
+    </div>
+  );
+}
+
 const cleanFields = data => {
   return {
     fullName: (data.fullName || '').trim(),
@@ -39,6 +56,9 @@ async function readProfile(response) {
   const data = await response.json();
   if (!data || typeof data.username !== 'string') throw new Error('Не удалось загрузить профиль');
   return data;
+}
+async function readOwnProfile() {
+  return readProfile(await fetchUserInfo({}));
 }
 export default function ProfilePage() {
   const teamNavigation = useTeamEntryState();
@@ -70,9 +90,13 @@ export default function ProfilePage() {
   const targetRole = getPrimaryRole(userData?.roles);
   const original = cleanFields(userData || {});
   const changes = cleanFields(draft);
-  const dirty = editableFields.some(name => {
+  const profileChanged = editableFields.some(name => {
     return original[name] !== changes[name];
   });
+  const canEditReminders = ownProfile && ['TRACKER', 'ADMIN'].includes(targetRole);
+  const remindersEnabled = draft.meetingRemindersEnabled ?? true;
+  const remindersChanged = canEditReminders && remindersEnabled !== (userData.meetingRemindersEnabled ?? true);
+  const dirty = profileChanged || remindersChanged;
   const targetUsername = userData?.username;
   const teamPage = role === 'TRACKER' ? '/team-cards' : `/all-team-cards?username=${encodeURIComponent(targetUsername || '')}`;
   const activeTeams = (teams || []).filter(team => {
@@ -118,7 +142,7 @@ export default function ProfilePage() {
     async function load() {
       try {
         if (username && !isValidUsername(username)) throw new Error('Некорректное имя пользователя');
-        const user = await readProfile(await fetchUserInfo({}));
+        const user = await readOwnProfile();
         if (generation.current !== request) return;
         setCurrentUser(user);
         const target = !username || username === user.username ? user : await readProfile(await fetchUserInfo({
@@ -181,14 +205,12 @@ export default function ProfilePage() {
     };
   }, [targetUsername, targetRole, ownProfile, role, teamAttempt]);
   function change(event) {
-    const {
-      name,
-      value
-    } = event.target;
+    const { name, type, value, checked } = event.target;
+    const nextValue = type === 'checkbox' ? checked : value;
     setDraft(previous => {
       return {
         ...previous,
-        [name]: value
+        [name]: nextValue
       };
     });
     setFieldErrors(previous => {
@@ -200,19 +222,26 @@ export default function ProfilePage() {
     setSaveError('');
     setNotice('');
   }
-  async function save(event) {
-    event.preventDefault();
-    if (!ownProfile || !dirty || busy.current) return;
+  function validateProfile() {
     const errors = {};
     if (!changes.fullName) errors.fullName = 'Укажите ФИО';
     const emailParts = changes.email.split('@');
     const domain = emailParts[1] || '';
     if (emailParts.length !== 2 || !emailParts[0] || /\s/.test(changes.email) || domain.lastIndexOf('.') <= 0 || domain.endsWith('.')) errors.email = 'Введите корректную почту';
     if (!/^\+?\d{10,15}$/.test(changes.phoneNumber)) errors.phoneNumber = 'Введите телефон: от 10 до 15 цифр';
-    setFieldErrors(errors);
+    return errors;
+  }
+  async function save(event) {
+    event.preventDefault();
+    if (!ownProfile || !dirty || busy.current) return;
+    const errors = validateProfile();
+    const firstError = Object.keys(errors)[0];
+    // Only the updated SSO accepts a reminder-only request for an incomplete profile.
+    const remindersOnly = Boolean(firstError) && !profileChanged && typeof userData.meetingRemindersEnabled === 'boolean';
+    setFieldErrors(remindersOnly ? {} : errors);
     setSaveError('');
-    if (Object.keys(errors).length) {
-      formRef.current?.elements.namedItem(Object.keys(errors)[0])?.focus();
+    if (firstError && !remindersOnly) {
+      formRef.current?.elements.namedItem(firstError)?.focus();
       return;
     }
     const request = generation.current;
@@ -220,25 +249,30 @@ export default function ProfilePage() {
     setSaving(true);
     setNotice('');
     try {
-      const response = await updateUserInfo({
-        newUserData: {
-          ...changes,
-          avatarUrl: userData.avatarUrl || noUserPhoto
-        }
-      });
+      const sentProfile = remindersOnly ? {} : { ...changes, avatarUrl: userData.avatarUrl || noUserPhoto };
+      const newUserData = remindersChanged ? { ...sentProfile, meetingRemindersEnabled: remindersEnabled } : sentProfile;
+      const response = await updateUserInfo({ newUserData });
       if (!response.ok) {
         const body = await response.json().catch(() => {
           return {};
         });
         throw new Error(body.message || 'Не удалось сохранить данные. Попробуйте ещё раз.');
       }
-      const fresh = await readProfile(await fetchUserInfo({})).catch(() => {
+      const fresh = await readOwnProfile().catch(() => {
+        // The profile was accepted, but only a successful read can confirm the reminder setting.
+        if (generation.current === request && !remindersOnly) {
+          setUserData(previous => ({ ...previous, ...sentProfile }));
+          setDraft(previous => ({ ...previous, ...sentProfile }));
+        }
         throw new Error('Данные отправлены, но проверить сохранение не удалось. Повторите загрузку профиля.');
       });
       if (generation.current !== request) return;
       setCurrentUser(fresh);
       setUserData(fresh);
       setDraft(fresh);
+      if (remindersChanged && fresh.meetingRemindersEnabled !== remindersEnabled) {
+        throw new Error('Не удалось подтвердить сохранение настройки напоминаний. Попробуйте ещё раз.');
+      }
       setNotice('Изменения сохранены');
     } catch (error) {
       if (generation.current === request) setSaveError(error.message || 'Не удалось сохранить данные');
@@ -406,6 +440,7 @@ export default function ProfilePage() {
                   </div>;
                 })}
                 </div>
+                {canEditReminders && <MeetingReminders checked={remindersEnabled} onChange={change} disabled={saving} />}
                 {_renderContent13()}
               </form>
             </section>

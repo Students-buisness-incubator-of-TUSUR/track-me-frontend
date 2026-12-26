@@ -2,6 +2,22 @@ const { useCallback, useEffect, useRef, useState, useMemo } = require('react');
 const { workspaceFetch: fetch, selectedWorkspaceOrganization } = require('../../services/organization-workspace-fetch');
 const { getCsrfConfigForFetch } = require('../../utils/csrf-utils');
 const { getBackendUri } = require('../../utils/runtime-env');
+let fallbackRequestCounter = 0;
+const createRequestId = () => {
+  const source = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (source && typeof source.randomUUID === 'function') return source.randomUUID();
+  if (source && typeof source.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    source.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  fallbackRequestCounter += 1;
+  return `create-${Date.now().toString(36)}-${fallbackRequestCounter}`;
+};
+
 const getMeetingsCountError = (meetingsCount, customMeetingsCount) => {
   if (meetingsCount !== 'custom') return null;
   if (!customMeetingsCount) return 'Пожалуйста, заполните количество встреч.';
@@ -30,9 +46,7 @@ const useStreamForm = (streamId = null, navigate = () => {}, openStreamDetails =
   const createRequestIdRef = useRef(null);
   const getCreateRequestId = () => {
     if (!createRequestIdRef.current) {
-      createRequestIdRef.current = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `create-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      createRequestIdRef.current = createRequestId();
     }
     return createRequestIdRef.current;
   };

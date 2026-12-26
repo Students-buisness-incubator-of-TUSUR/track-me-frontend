@@ -384,7 +384,11 @@ const deleteStream = async () => {
       credentials: 'include',
       body: JSON.stringify(requestData),
     });
-    if (!response.ok) throw new Error('Network error');
+    if (!response.ok) {
+      const error = new Error('Network error');
+      error.status = response.status;
+      throw error;
+    }
     const streamResult = await response.json();
     savedStreamRef.current = { ...streamResult, id: savedId ?? streamResult.id };
     return streamResult;
@@ -424,15 +428,18 @@ const requestData = {
       localStorage.setItem("streamEDate", streamResult.endDate)
     }
     navigate(openStreamDetails ? `/streams/${encodeURIComponent(savedStreamRef.current.id)}` : '/team-cards');
-  } catch {
+  } catch (error) {
     // Preserve the saved identity for safe retries and show the appropriate operation error.
     const operationError = isEditMode
       ? 'Не удалось обновить поток или загрузить изображение.'
       : 'Не удалось создать поток или загрузить изображение.';
+    const createConflict = !isEditMode && !savedStreamRef.current && error?.status === 409;
     setError(
-      openStreamDetails && !isEditMode && savedStreamRef.current
-        ? 'Поток уже создан, но сохранение данных или обложки не завершено. Повторная попытка обновит этот поток.'
-        : operationError
+      createConflict
+        ? 'Поток уже был создан с прежними данными, поэтому изменения не сохранены. Обновите страницу и отредактируйте существующий поток.'
+        : openStreamDetails && !isEditMode && savedStreamRef.current
+          ? 'Поток уже создан, но сохранение данных или обложки не завершено. Повторная попытка обновит этот поток.'
+          : operationError
     );
   } finally {
     savingRef.current = false;

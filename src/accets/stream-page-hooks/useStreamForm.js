@@ -1,7 +1,51 @@
 const { useCallback, useEffect, useRef, useState, useMemo } = require('react');
-const { workspaceFetch: fetch } = require('../../services/organization-workspace-fetch');
+const { workspaceFetch: fetch, selectedWorkspaceOrganization } = require('../../services/organization-workspace-fetch');
 const { getCsrfConfigForFetch } = require('../../utils/csrf-utils');
 const { getBackendUri } = require('../../utils/runtime-env');
+let fallbackRequestCounter = 0;
+const createRequestId = () => {
+  const source = typeof window !== 'undefined' ? window.crypto : undefined;
+  if (source && typeof source.randomUUID === 'function') return source.randomUUID();
+  if (source && typeof source.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    source.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  fallbackRequestCounter += 1;
+  return `create-${Date.now().toString(36)}-${fallbackRequestCounter}`;
+};
+
+const getSubmitErrorMessage = (error, { isEditMode, hasSavedStream, openStreamDetails }) => {
+  if (!isEditMode && !hasSavedStream && error?.status === 409) {
+    return 'Поток уже был создан с прежними данными, поэтому изменения не сохранены. Обновите страницу и отредактируйте существующий поток.';
+  }
+  if (!isEditMode && hasSavedStream && openStreamDetails) {
+    return 'Поток уже создан, но сохранение данных или обложки не завершено. Повторная попытка обновит этот поток.';
+  }
+  return isEditMode
+    ? 'Не удалось обновить поток или загрузить изображение.'
+    : 'Не удалось создать поток или загрузить изображение.';
+};
+
+const buildStreamRequestData = ({
+  name, description, startDate, endDate, trackStartDate, trackingStages,
+  meetingsCount, selectedCheckboxes, isEditMode, getCreateRequestId,
+}) => ({
+  name,
+  description,
+  startDate,
+  endDate,
+  ...(trackingStages === null
+    ? { trackStartDate }
+    : { trackingStages: trackingStages.map(({ startDate, endDate }) => ({ startDate, endDate })) }),
+  meetingsCount,
+  ntiMarketIds: selectedCheckboxes,
+  ...(selectedWorkspaceOrganization() && !isEditMode ? { requestId: getCreateRequestId() } : {}),
+});
+
 const getMeetingsCountError = (meetingsCount, customMeetingsCount) => {
   if (meetingsCount !== 'custom') return null;
   if (!customMeetingsCount) return 'Пожалуйста, заполните количество встреч.';
@@ -27,6 +71,13 @@ const useStreamForm = (streamId = null, navigate = () => {}, openStreamDetails =
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const savedStreamRef = useRef(null);
+  const createRequestIdRef = useRef(null);
+  const getCreateRequestId = () => {
+    if (!createRequestIdRef.current) {
+      createRequestIdRef.current = createRequestId();
+    }
+    return createRequestIdRef.current;
+  };
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [showCheckboxes2, setShowCheckboxes2] = useState(false);
@@ -361,7 +412,11 @@ const deleteStream = async () => {
       credentials: 'include',
       body: JSON.stringify(requestData),
     });
-    if (!response.ok) throw new Error('Network error');
+    if (!response.ok) {
+      const error = new Error('Network error');
+      error.status = response.status;
+      throw error;
+    }
     const streamResult = await response.json();
     savedStreamRef.current = { ...streamResult, id: savedId ?? streamResult.id };
     return streamResult;
@@ -375,39 +430,38 @@ const deleteStream = async () => {
   setSaving(true);
 
   const finalMeetingsCount = meetingsCount === 'custom' ? Number(customMeetingsCount) : Number(meetingsCount);
-
-const requestData = {
-  name,
-  startDate: startDate,
-  endDate: endDate,
-  ...(trackingStages === null
-    ? { trackStartDate }
-    : { trackingStages: trackingStages.map(({ startDate, endDate }) => ({ startDate, endDate })) }),
-  meetingsCount: finalMeetingsCount,
-  ntiMarketIds: selectedCheckboxes,
-  description,
-};
+  const requestData = buildStreamRequestData({
+    name,
+    description,
+    startDate,
+    endDate,
+    trackStartDate,
+    trackingStages,
+    meetingsCount: finalMeetingsCount,
+    selectedCheckboxes,
+    isEditMode,
+    getCreateRequestId,
+  });
 
   try {
     const streamResult = await saveStream(requestData, isEditMode);
     await uploadStreamCover(isEditMode, streamResult);
 
     alert(isEditMode ? 'Поток успешно обновлен!' : 'Поток успешно создан!');
-    localStorage.setItem("streamName", streamResult.name)
-    localStorage.setItem("streamId", savedStreamRef.current.id)
-    localStorage.setItem("streamSDate", streamResult.startDate)
-    localStorage.setItem("streamEDate", streamResult.endDate)
+    if (!selectedWorkspaceOrganization()) {
+      localStorage.setItem("streamName", streamResult.name)
+      localStorage.setItem("streamId", savedStreamRef.current.id)
+      localStorage.setItem("streamSDate", streamResult.startDate)
+      localStorage.setItem("streamEDate", streamResult.endDate)
+    }
     navigate(openStreamDetails ? `/streams/${encodeURIComponent(savedStreamRef.current.id)}` : '/team-cards');
-  } catch {
+  } catch (error) {
     // Preserve the saved identity for safe retries and show the appropriate operation error.
-    const operationError = isEditMode
-      ? 'Не удалось обновить поток или загрузить изображение.'
-      : 'Не удалось создать поток или загрузить изображение.';
-    setError(
-      openStreamDetails && !isEditMode && savedStreamRef.current
-        ? 'Поток уже создан, но сохранение данных или обложки не завершено. Повторная попытка обновит этот поток.'
-        : operationError
-    );
+    setError(getSubmitErrorMessage(error, {
+      isEditMode,
+      hasSavedStream: Boolean(savedStreamRef.current),
+      openStreamDetails,
+    }));
   } finally {
     savingRef.current = false;
     setSaving(false);

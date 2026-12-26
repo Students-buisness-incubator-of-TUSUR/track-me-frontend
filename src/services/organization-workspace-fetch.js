@@ -231,18 +231,37 @@ async function collectionPage({ url, options, org, path }) {
   return pageResponse(rows, url);
 }
 
-async function backendRequest(context) {
-  const { path, method, url, params, org, options, send } = context;
-  if (/^\/api\/v1\/(?:admin\/)?(?:streams|team-cards)$/.test(path) && method === 'POST') {
-    return collectionPage(context);
+async function createWorkspaceStream(context) {
+  const { org, options, send } = context;
+  const payload = JSON.parse(options.body || '{}');
+  if (payload.organizationId != null && payload.organizationId !== org) throw foreign();
+  const response = await send({ ...options, body: JSON.stringify({ ...payload, organizationId: org }) });
+  if (!response.ok) return response;
+  const data = await readJson(response);
+  if (selectedWorkspaceOrganization() !== org) throw new Error('Организация изменилась. Повторите действие.');
+  if (!data || typeof data.id !== 'string' || !data.id) throw new Error('Сервис вернул некорректные данные потока.');
+  if (data.organizationId !== org) throw foreign();
+  return jsonResponse(data);
+}
+
+async function streamOperationRequest(context) {
+  const { path, method, params, org, options, send } = context;
+  if (path === '/api/v1/admin/stream') {
+    if (method !== 'POST') throw unavailable();
+    return createWorkspaceStream(context);
   }
-  if (path.startsWith('/api/v1/team-cards/reports')) return teamReports(url, options, org);
-  if (path.startsWith('/api/v1/admin/reports/')) throw unavailable();
   if (path === '/api/v1/streams/nti-markets') return send();
+  if (path === '/api/v1/team-card/count') {
+    await stream(params.get('streamId'), org, options);
+    return send();
+  }
   const streamMatch = /^\/api\/v1\/(?:admin\/stream|streams)\/([^/]+)(?:\/image)?$/.exec(path);
   if (streamMatch) return streamRequest(decodeURIComponent(streamMatch[1]), context);
-  if (path === '/api/v1/admin/stream') throw unavailable();
-  if (path === '/api/v1/team-card/count') { await stream(params.get('streamId'), org, options); return send(); }
+  return null;
+}
+
+async function teamManagementRequest(context) {
+  const { path, params, org, options, send } = context;
   if (path === '/api/v1/admin/team-cards/by-user') {
     return jsonResponse(await checkUserTeams(params.get('username'), org, options));
   }
@@ -252,6 +271,20 @@ async function backendRequest(context) {
     return send();
   }
   if (/^\/api\/v1\/(?:admin\/)?team-card(?:\/passive)?$/.test(path)) return teamRequest(context);
+  return null;
+}
+
+async function backendRequest(context) {
+  const { path, method, url, org, options } = context;
+  if (/^\/api\/v1\/(?:admin\/)?(?:streams|team-cards)$/.test(path) && method === 'POST') {
+    return collectionPage(context);
+  }
+  if (path.startsWith('/api/v1/team-cards/reports')) return teamReports(url, options, org);
+  if (path.startsWith('/api/v1/admin/reports/')) throw unavailable();
+  const streamResult = await streamOperationRequest(context);
+  if (streamResult) return streamResult;
+  const teamResult = await teamManagementRequest(context);
+  if (teamResult) return teamResult;
   throw unavailable();
 }
 
@@ -308,12 +341,12 @@ export async function workspaceFetch(input, options = {}) {
   }
   const path = url.pathname.slice(new URL(service[0]).pathname.length);
   const method = (options.method || 'GET').toUpperCase();
-  const send = async () => {
+  const send = async (requestOptions = options) => {
     // A user can switch organizations while a preflight is pending.
     if (selectedWorkspaceOrganization() !== org) throw new Error('Организация изменилась. Повторите действие.');
     const mutating = method !== 'GET' && method !== 'HEAD';
     if (mutating) resetWorkspaceCatalogs();
-    try { return await window.fetch(input, options); }
+    try { return await window.fetch(input, requestOptions); }
     finally { if (mutating) resetWorkspaceCatalogs(); }
   };
   const params = url.searchParams;

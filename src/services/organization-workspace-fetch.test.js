@@ -92,12 +92,13 @@ test('a report without any team grades retains a missing user grade rather than 
   expect(data.content[0].averageUserGrade).toBeNull();
 });
 
-test('empty organization workspace never offers stream creation', async () => {
+test('empty organization workspace offers stream creation inside the selected organization', async () => {
   fetch.mockResolvedValue(response({ content: [], totalPages: 1 }));
   render(<MemoryRouter><OrganizationWorkspaceContext.Provider value={{ organization: { id: 'org-one' }, organizations: [] }}><AdminStreamsPage role="SUPER_ADMIN" /></OrganizationWorkspaceContext.Provider></MemoryRouter>);
   expect(await screen.findByText('Пока нет потоков')).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Создать первый поток' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Создать поток' })).toBeDisabled();
+  expect(screen.getByRole('link', { name: 'Создать первый поток' })).toHaveAttribute('href', '/create-stream');
+  expect(screen.getByRole('link', { name: /Создать поток/ })).toHaveAttribute('href', '/create-stream');
+  expect(screen.queryByRole('button', { name: 'Создать поток' })).not.toBeInTheDocument();
 });
 
 test('ordinary roles and organization catalog retain native requests exactly', async () => {
@@ -143,8 +144,52 @@ test('missing organization IDs and authentication HTML are not rendered as scope
   await expect(workspaceFetch(`${backendURLSSO}/api/v1/users/trackers`, post)).rejects.toThrow('некорректные данные');
 });
 
+test('creating a stream in a workspace injects the selected organization and verifies the response', async () => {
+  const created = { id: 'stream-new', name: 'Новый поток', organizationId: 'org-one' };
+  fetch.mockResolvedValue(response(created));
+  const request = { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Новый поток', ntiMarketIds: ['m1'] }) };
+  const result = await (await workspaceFetch(`${backendURLBackend}/api/v1/admin/stream`, request)).json();
+  expect(result).toEqual(created);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const [url, options] = fetch.mock.calls[0];
+  expect(new URL(url).pathname).toBe('/backend/api/v1/admin/stream');
+  expect(options.method).toBe('POST');
+  expect(options.credentials).toBe('include');
+  expect(JSON.parse(options.body)).toEqual({ name: 'Новый поток', ntiMarketIds: ['m1'], organizationId: 'org-one' });
+  expect(request.body).toBe(JSON.stringify({ name: 'Новый поток', ntiMarketIds: ['m1'] }));
+});
+
+test('stream creation rejects another requested or returned organization before rendering data', async () => {
+  const request = { method: 'POST', body: JSON.stringify({ name: 'Чужой поток', organizationId: 'other' }) };
+  await expect(workspaceFetch(`${backendURLBackend}/api/v1/admin/stream`, request)).rejects.toThrow('не относятся');
+  expect(fetch).not.toHaveBeenCalled();
+  fetch.mockResolvedValue(response({ id: 'stream-other', name: 'Чужой поток', organizationId: 'other' }));
+  await expect(workspaceFetch(`${backendURLBackend}/api/v1/admin/stream`, { method: 'POST', body: JSON.stringify({ name: 'Поток' }) })).rejects.toThrow('не относятся');
+  fetch.mockResolvedValue(response({ organizationId: 'org-one' }));
+  await expect(workspaceFetch(`${backendURLBackend}/api/v1/admin/stream`, { method: 'POST', body: JSON.stringify({ name: 'Поток' }) })).rejects.toThrow('некорректные данные потока');
+});
+
+test('stream creation preserves backend error responses without exposing a partial stream', async () => {
+  const backendError = response({ message: 'Организация не найдена.' }, 400);
+  fetch.mockResolvedValue(backendError);
+  const result = await workspaceFetch(`${backendURLBackend}/api/v1/admin/stream`, { method: 'POST', body: JSON.stringify({ name: 'Поток' }) });
+  expect(result).toBe(backendError);
+  expect(await result.json()).toEqual({ message: 'Организация не найдена.' });
+});
+
+test('changing organization while reading the created stream body rejects the stale response', async () => {
+  fetch.mockResolvedValueOnce({
+    ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/json' }),
+    json: async () => {
+      window.history.replaceState({}, '', '/organizations/org-two/workspace/streams');
+      return { id: 'stream-new', name: 'Новый поток', organizationId: 'org-one' };
+    },
+  });
+  await expect(workspaceFetch(`${backendURLBackend}/api/v1/admin/stream`, { method: 'POST', body: JSON.stringify({ name: 'Новый поток' }) })).rejects.toThrow('Организация изменилась');
+});
+
 test.each([
-  [`${backendURLBackend}/api/v1/admin/stream`, 'POST'],
+  [`${backendURLBackend}/api/v1/admin/stream`, 'GET'],
   [`${backendURLBackend}/api/v1/admin/reports/low-grade`, 'GET'],
   [`${backendURLBackend}/api/v1/team-cards/reports/excel`, 'POST'],
 ])('unsupported global operation %s is blocked before any HTTP request', async (url, method) => {

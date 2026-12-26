@@ -73,10 +73,8 @@ function AdministratorsPage() {
 
 function StreamFormPage() {
     const user = useSelector(state => state.user.user);
-    const workspace = React.useContext(OrganizationWorkspaceContext);
-    const { id } = useParams();
     const role = useWorkspaceRole(getPrimaryRole(user?.roles));
-    if (role === 'OVERLORD' || (workspace && !id)) return <StatusPage kind="forbidden" />;
+    if (role === 'OVERLORD') return <StatusPage kind="forbidden" />;
     return <AppShell role={role}><CreateStream openStreamDetails={['ADMIN', 'SUPER_ADMIN'].includes(role)} /></AppShell>;
 }
 

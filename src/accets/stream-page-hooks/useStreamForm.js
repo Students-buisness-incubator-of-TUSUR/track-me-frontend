@@ -4,7 +4,7 @@ const { getCsrfConfigForFetch } = require('../../utils/csrf-utils');
 const { getBackendUri } = require('../../utils/runtime-env');
 let fallbackRequestCounter = 0;
 const createRequestId = () => {
-  const source = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  const source = typeof window !== 'undefined' ? window.crypto : undefined;
   if (source && typeof source.randomUUID === 'function') return source.randomUUID();
   if (source && typeof source.getRandomValues === 'function') {
     const bytes = new Uint8Array(16);

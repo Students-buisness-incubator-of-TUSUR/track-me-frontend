@@ -60,6 +60,43 @@ test('retries an image upload against the same stream rather than creating a dup
   expect(navigate).toHaveBeenCalledWith('/streams/saved');
 });
 
+test('workspace create retries with the same request id and keeps outside selection untouched', async () => {
+  const previousEnv = window._env_;
+  window._env_ = { REACT_APP_BACKEND_URI: 'http://localhost:8081' };
+  window.history.replaceState({}, '', '/organizations/org-one/workspace/streams');
+  localStorage.setItem('streamId', 'outside-selection');
+  let attempts = 0;
+  global.fetch.mockImplementation(async (url, options) => {
+    if (options?.method === 'POST') {
+      attempts += 1;
+      if (attempts === 1) return { ok: false, status: 503, json: async () => ({}) };
+      return { ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: async () => ({ ...saved, organizationId: 'org-one' }) };
+    }
+    return response([]);
+  });
+  const navigate = jest.fn();
+  try {
+    const { result } = renderHook(() => useStreamForm(null, navigate, true));
+    fill(result);
+    await act(async () => { await result.current.handleSubmit(); });
+    expect(attempts).toBe(1);
+    await act(async () => { await result.current.handleSubmit(); });
+    const posts = global.fetch.mock.calls.filter(([, options]) => options?.method === 'POST');
+    expect(posts).toHaveLength(2);
+    const bodies = posts.map(([, options]) => JSON.parse(options.body));
+    expect(bodies[0].requestId).toEqual(expect.any(String));
+    expect(bodies[1].requestId).toBe(bodies[0].requestId);
+    expect(bodies[1].organizationId).toBe('org-one');
+    expect(localStorage.getItem('streamId')).toBe('outside-selection');
+    expect(navigate).toHaveBeenCalledWith('/streams/saved');
+  } finally {
+    window.history.replaceState({}, '', '/');
+    localStorage.clear();
+    window._env_ = previousEnv;
+  }
+});
+
 test('blocks a repeated submit until the first save completes', async () => {
   let finish;
   global.fetch.mockImplementation((url, options) => options?.method === 'POST' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve(response([])));

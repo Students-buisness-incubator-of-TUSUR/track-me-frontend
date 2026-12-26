@@ -1,5 +1,5 @@
 const { useCallback, useEffect, useRef, useState, useMemo } = require('react');
-const { workspaceFetch: fetch } = require('../../services/organization-workspace-fetch');
+const { workspaceFetch: fetch, selectedWorkspaceOrganization } = require('../../services/organization-workspace-fetch');
 const { getCsrfConfigForFetch } = require('../../utils/csrf-utils');
 const { getBackendUri } = require('../../utils/runtime-env');
 const getMeetingsCountError = (meetingsCount, customMeetingsCount) => {
@@ -27,6 +27,15 @@ const useStreamForm = (streamId = null, navigate = () => {}, openStreamDetails =
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const savedStreamRef = useRef(null);
+  const createRequestIdRef = useRef(null);
+  const getCreateRequestId = () => {
+    if (!createRequestIdRef.current) {
+      createRequestIdRef.current = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `create-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    }
+    return createRequestIdRef.current;
+  };
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [showCheckboxes2, setShowCheckboxes2] = useState(false);
@@ -386,6 +395,7 @@ const requestData = {
   meetingsCount: finalMeetingsCount,
   ntiMarketIds: selectedCheckboxes,
   description,
+  ...(selectedWorkspaceOrganization() && !isEditMode ? { requestId: getCreateRequestId() } : {}),
 };
 
   try {
@@ -393,10 +403,12 @@ const requestData = {
     await uploadStreamCover(isEditMode, streamResult);
 
     alert(isEditMode ? 'Поток успешно обновлен!' : 'Поток успешно создан!');
-    localStorage.setItem("streamName", streamResult.name)
-    localStorage.setItem("streamId", savedStreamRef.current.id)
-    localStorage.setItem("streamSDate", streamResult.startDate)
-    localStorage.setItem("streamEDate", streamResult.endDate)
+    if (!selectedWorkspaceOrganization()) {
+      localStorage.setItem("streamName", streamResult.name)
+      localStorage.setItem("streamId", savedStreamRef.current.id)
+      localStorage.setItem("streamSDate", streamResult.startDate)
+      localStorage.setItem("streamEDate", streamResult.endDate)
+    }
     navigate(openStreamDetails ? `/streams/${encodeURIComponent(savedStreamRef.current.id)}` : '/team-cards');
   } catch {
     // Preserve the saved identity for safe retries and show the appropriate operation error.

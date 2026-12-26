@@ -237,8 +237,8 @@ async function createWorkspaceStream(context) {
   if (payload.organizationId != null && payload.organizationId !== org) throw foreign();
   const response = await send({ ...options, body: JSON.stringify({ ...payload, organizationId: org }) });
   if (!response.ok) return response;
-  if (selectedWorkspaceOrganization() !== org) throw new Error('Организация изменилась. Повторите действие.');
   const data = await readJson(response);
+  if (selectedWorkspaceOrganization() !== org) throw new Error('Организация изменилась. Повторите действие.');
   if (!data || typeof data.id !== 'string' || !data.id) throw new Error('Сервис вернул некорректные данные потока.');
   if (data.organizationId !== org) throw foreign();
   return jsonResponse(data);

@@ -177,10 +177,13 @@ test('stream creation preserves backend error responses without exposing a parti
   expect(await result.json()).toEqual({ message: 'Организация не найдена.' });
 });
 
-test('changing organization during stream creation discards the late response', async () => {
-  fetch.mockImplementation(async () => {
-    window.history.replaceState({}, '', '/organizations/org-two/workspace/streams');
-    return response({ id: 'stream-new', name: 'Новый поток', organizationId: 'org-one' });
+test('changing organization while reading the created stream body rejects the stale response', async () => {
+  fetch.mockResolvedValueOnce({
+    ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/json' }),
+    json: async () => {
+      window.history.replaceState({}, '', '/organizations/org-two/workspace/streams');
+      return { id: 'stream-new', name: 'Новый поток', organizationId: 'org-one' };
+    },
   });
   await expect(workspaceFetch(`${backendURLBackend}/api/v1/admin/stream`, { method: 'POST', body: JSON.stringify({ name: 'Новый поток' }) })).rejects.toThrow('Организация изменилась');
 });

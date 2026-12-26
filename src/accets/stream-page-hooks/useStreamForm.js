@@ -18,6 +18,34 @@ const createRequestId = () => {
   return `create-${Date.now().toString(36)}-${fallbackRequestCounter}`;
 };
 
+const getSubmitErrorMessage = (error, { isEditMode, hasSavedStream, openStreamDetails }) => {
+  if (!isEditMode && !hasSavedStream && error?.status === 409) {
+    return 'Поток уже был создан с прежними данными, поэтому изменения не сохранены. Обновите страницу и отредактируйте существующий поток.';
+  }
+  if (!isEditMode && hasSavedStream && openStreamDetails) {
+    return 'Поток уже создан, но сохранение данных или обложки не завершено. Повторная попытка обновит этот поток.';
+  }
+  return isEditMode
+    ? 'Не удалось обновить поток или загрузить изображение.'
+    : 'Не удалось создать поток или загрузить изображение.';
+};
+
+const buildStreamRequestData = ({
+  name, description, startDate, endDate, trackStartDate, trackingStages,
+  meetingsCount, selectedCheckboxes, isEditMode, getCreateRequestId,
+}) => ({
+  name,
+  description,
+  startDate,
+  endDate,
+  ...(trackingStages === null
+    ? { trackStartDate }
+    : { trackingStages: trackingStages.map(({ startDate, endDate }) => ({ startDate, endDate })) }),
+  meetingsCount,
+  ntiMarketIds: selectedCheckboxes,
+  ...(selectedWorkspaceOrganization() && !isEditMode ? { requestId: getCreateRequestId() } : {}),
+});
+
 const getMeetingsCountError = (meetingsCount, customMeetingsCount) => {
   if (meetingsCount !== 'custom') return null;
   if (!customMeetingsCount) return 'Пожалуйста, заполните количество встреч.';
@@ -402,19 +430,18 @@ const deleteStream = async () => {
   setSaving(true);
 
   const finalMeetingsCount = meetingsCount === 'custom' ? Number(customMeetingsCount) : Number(meetingsCount);
-
-const requestData = {
-  name,
-  startDate: startDate,
-  endDate: endDate,
-  ...(trackingStages === null
-    ? { trackStartDate }
-    : { trackingStages: trackingStages.map(({ startDate, endDate }) => ({ startDate, endDate })) }),
-  meetingsCount: finalMeetingsCount,
-  ntiMarketIds: selectedCheckboxes,
-  description,
-  ...(selectedWorkspaceOrganization() && !isEditMode ? { requestId: getCreateRequestId() } : {}),
-};
+  const requestData = buildStreamRequestData({
+    name,
+    description,
+    startDate,
+    endDate,
+    trackStartDate,
+    trackingStages,
+    meetingsCount: finalMeetingsCount,
+    selectedCheckboxes,
+    isEditMode,
+    getCreateRequestId,
+  });
 
   try {
     const streamResult = await saveStream(requestData, isEditMode);
@@ -430,17 +457,11 @@ const requestData = {
     navigate(openStreamDetails ? `/streams/${encodeURIComponent(savedStreamRef.current.id)}` : '/team-cards');
   } catch (error) {
     // Preserve the saved identity for safe retries and show the appropriate operation error.
-    const operationError = isEditMode
-      ? 'Не удалось обновить поток или загрузить изображение.'
-      : 'Не удалось создать поток или загрузить изображение.';
-    const createConflict = !isEditMode && !savedStreamRef.current && error?.status === 409;
-    setError(
-      createConflict
-        ? 'Поток уже был создан с прежними данными, поэтому изменения не сохранены. Обновите страницу и отредактируйте существующий поток.'
-        : openStreamDetails && !isEditMode && savedStreamRef.current
-          ? 'Поток уже создан, но сохранение данных или обложки не завершено. Повторная попытка обновит этот поток.'
-          : operationError
-    );
+    setError(getSubmitErrorMessage(error, {
+      isEditMode,
+      hasSavedStream: Boolean(savedStreamRef.current),
+      openStreamDetails,
+    }));
   } finally {
     savingRef.current = false;
     setSaving(false);

@@ -241,7 +241,18 @@ async function backendRequest(context) {
   if (path === '/api/v1/streams/nti-markets') return send();
   const streamMatch = /^\/api\/v1\/(?:admin\/stream|streams)\/([^/]+)(?:\/image)?$/.exec(path);
   if (streamMatch) return streamRequest(decodeURIComponent(streamMatch[1]), context);
-  if (path === '/api/v1/admin/stream') throw unavailable();
+  if (path === '/api/v1/admin/stream') {
+    if (method !== 'POST') throw unavailable();
+    const payload = JSON.parse(options.body || '{}');
+    if (payload.organizationId != null && payload.organizationId !== org) throw foreign();
+    const response = await send({ ...options, body: JSON.stringify({ ...payload, organizationId: org }) });
+    if (!response.ok) return response;
+    if (selectedWorkspaceOrganization() !== org) throw new Error('Организация изменилась. Повторите действие.');
+    const data = await readJson(response);
+    if (!data || typeof data.id !== 'string' || !data.id) throw new Error('Сервис вернул некорректные данные потока.');
+    if (data.organizationId !== org) throw foreign();
+    return jsonResponse(data);
+  }
   if (path === '/api/v1/team-card/count') { await stream(params.get('streamId'), org, options); return send(); }
   if (path === '/api/v1/admin/team-cards/by-user') {
     return jsonResponse(await checkUserTeams(params.get('username'), org, options));
@@ -308,12 +319,12 @@ export async function workspaceFetch(input, options = {}) {
   }
   const path = url.pathname.slice(new URL(service[0]).pathname.length);
   const method = (options.method || 'GET').toUpperCase();
-  const send = async () => {
+  const send = async (requestOptions = options) => {
     // A user can switch organizations while a preflight is pending.
     if (selectedWorkspaceOrganization() !== org) throw new Error('Организация изменилась. Повторите действие.');
     const mutating = method !== 'GET' && method !== 'HEAD';
     if (mutating) resetWorkspaceCatalogs();
-    try { return await window.fetch(input, options); }
+    try { return await window.fetch(input, requestOptions); }
     finally { if (mutating) resetWorkspaceCatalogs(); }
   };
   const params = url.searchParams;

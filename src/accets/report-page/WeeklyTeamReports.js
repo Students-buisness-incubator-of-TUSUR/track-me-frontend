@@ -3,6 +3,8 @@ import { backendURLBackend } from "../../services/constants";
 import SelectBox from '../select-box/select-box';
 import { ChevronIcon } from '../app-shell/ControlIcons';
 
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 const reports = [
   { type: "low-grade", label: "Низкий рейтинг" },
   { type: "missed-meetings", label: "Пропущенные встречи" },
@@ -42,7 +44,7 @@ export default function WeeklyTeamReports() {
     try {
       const response = await fetch(
         `${backendURLBackend}/api/v1/admin/reports/${type}?${new URLSearchParams({ period })}`,
-        { credentials: "include", headers: { Accept: "text/csv, application/problem+json" } }
+        { credentials: "include", headers: { Accept: `${XLSX}, application/problem+json` } }
       );
 
       if (response.status === 204) {
@@ -53,7 +55,7 @@ export default function WeeklyTeamReports() {
         setNotice({ text: "Отчёт за прошлую неделю ещё не сохранён." });
         return;
       }
-      if (!response.ok || !response.headers.get("Content-Type")?.toLowerCase().startsWith("text/csv")) {
+      if (!response.ok || response.headers.get("Content-Type")?.toLowerCase().split(";")[0].trim() !== XLSX) {
         setNotice({ error: true, text: "Не удалось скачать отчёт. Попробуйте ещё раз." });
         return;
       }
@@ -67,7 +69,9 @@ export default function WeeklyTeamReports() {
       const url = URL.createObjectURL(file);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${type}-${period.toLowerCase()}.csv`;
+      const label = reports.find(report => report.type === type).label.toLowerCase();
+      const week = period === "CURRENT" ? "текущая неделя" : "прошлая неделя";
+      link.download = `Сводка ${label} — ${week}.xlsx`;
       document.body.append(link);
       try {
         link.click();

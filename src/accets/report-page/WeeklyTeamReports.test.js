@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import WeeklyTeamReports from "./WeeklyTeamReports";
 
+const xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const lowGrade = "Низкий рейтинг";
 const missedMeetings = "Пропущенные встречи";
 const chooseReport = name => {
@@ -74,13 +75,16 @@ test.each([
   expect(await screen.findByText(message)).toBeInTheDocument();
 });
 
-test("downloads the CSV for the selected week and releases its URL", async () => {
+test.each([
+  [lowGrade, "Сводка низкий рейтинг — прошлая неделя.xlsx"],
+  [missedMeetings, "Сводка пропущенные встречи — прошлая неделя.xlsx"],
+])("downloads the XLSX for %s and releases its URL", async (report, filename) => {
   jest.useFakeTimers();
-  const file = new Blob(["Команда;Поток"], { type: "text/csv" });
+  const file = new Blob([new Uint8Array([0x50, 0x4b, 3, 4])], { type: xlsx });
   global.fetch.mockResolvedValue({
     status: 200,
     ok: true,
-    headers: new Headers({ "Content-Type": "text/csv; charset=UTF-8" }),
+    headers: new Headers({ "Content-Type": xlsx }),
     blob: async () => file,
   });
   const onDownload = jest.fn();
@@ -90,20 +94,20 @@ test("downloads the CSV for the selected week and releases its URL", async () =>
   render(<WeeklyTeamReports />);
 
   fireEvent.change(screen.getByRole("combobox", { name: "Период" }), { target: { value: "PREVIOUS" } });
-  chooseReport(missedMeetings);
+  chooseReport(report);
 
-  await waitFor(() => expect(onDownload).toHaveBeenCalledWith("missed-meetings-previous.csv", "blob:weekly-report"));
+  await waitFor(() => expect(onDownload).toHaveBeenCalledWith(filename, "blob:weekly-report"));
   expect(URL.createObjectURL).toHaveBeenCalledWith(file);
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
   jest.advanceTimersByTime(1000);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:weekly-report");
 });
 
-test("does not download a CSV with no bytes", async () => {
+test("does not download an XLSX with no bytes", async () => {
   global.fetch.mockResolvedValue({
     status: 200,
     ok: true,
-    headers: new Headers({ "Content-Type": "text/csv" }),
+    headers: new Headers({ "Content-Type": xlsx }),
     blob: async () => new Blob(),
   });
   render(<WeeklyTeamReports />);

@@ -29,6 +29,14 @@ jest.mock('./accets/app-shell/StatusPage', () => ({
   default: ({ kind }) => <div>Status {kind}</div>,
   RouteErrorBoundary: ({ children }) => children,
 }));
+jest.mock('./accets/organizations/OrganizationWorkspaceProvider', () => {
+  const React = require('react');
+  const WorkspaceContext = require('./accets/organizations/OrganizationWorkspaceContext').default;
+  return function WorkspaceProvider({ children }) {
+    return <WorkspaceContext.Provider value={{ organization: { id: 'one', name: 'ТУСУР' }, organizations: [] }}>{children}</WorkspaceContext.Provider>;
+  };
+});
+jest.mock('./accets/stream-page-create/create-stream-page', () => () => <div>Create stream form</div>);
 
 function mount(path, role) {
   mockUser = { username: 'owner', roles: [role] };
@@ -75,4 +83,14 @@ test('protects organization details from an ordinary administrator', () => {
 test('allows Overlord to open organization details', () => {
   mount('/organizations/one', 'OVERLORD');
   expect(screen.getByText('Organization details UI')).toBeInTheDocument();
+});
+
+test('allows Overlord to create a stream inside the selected organization workspace', () => {
+  mount('/organizations/one/workspace/create-stream', 'OVERLORD');
+  expect(screen.getByText('Create stream form')).toBeInTheDocument();
+});
+
+test('does not allow Overlord to create a stream outside an organization workspace', () => {
+  mount('/create-stream', 'OVERLORD');
+  expect(screen.getByText('Status forbidden')).toBeInTheDocument();
 });

@@ -1,6 +1,5 @@
 import SelectBox from '../select-box/select-box';
-import { useContext, useEffect, useRef, useState } from 'react';
-import OrganizationWorkspaceContext from '../organizations/OrganizationWorkspaceContext';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useTeamEntryState } from '../../utils/team-navigation';
 import AppShell from '../app-shell/AppShell';
@@ -116,7 +115,6 @@ function StreamGroup({ streams, teams, planned = false }) {
 }
 
 export default function AdminStreamsPage({ role = 'ADMIN' }) {
-  const workspace = useContext(OrganizationWorkspaceContext);
   const teamNavigation = useTeamEntryState();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState({ streams: [], teams: null });
@@ -159,8 +157,8 @@ export default function AdminStreamsPage({ role = 'ADMIN' }) {
     if (loading) return <output className="tm-stream-grid" aria-label="Загрузка потоков">{[0, 1, 2].map(index => <div className="tm-stream-skeleton" key={index} />)}</output>;
     if (error) return <div className="tm-empty-state" role="alert"><h2>Не получилось загрузить потоки</h2><p>Проверьте соединение и попробуйте ещё раз.</p>
         <button type="button" className="tm-button tm-button-primary" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>;
-    if (!data.streams.length) return <div className="tm-empty-state"><h2>Пока нет потоков</h2>{!workspace && <><p>Создайте первый поток, чтобы добавить команды и начать работу.</p>
-        <Link className="tm-button tm-button-primary" to="/create-stream" state={teamNavigation}>Создать первый поток</Link></>}</div>;
+    if (!data.streams.length) return <div className="tm-empty-state"><h2>Пока нет потоков</h2><p>Создайте первый поток, чтобы добавить команды и начать работу.</p>
+        <Link className="tm-button tm-button-primary" to="/create-stream" state={teamNavigation}>Создать первый поток</Link></div>;
     return <>
         {filtered === null && <div className="tm-stream-load-warning" role="alert">Не удалось применить фильтр TRL: данные команд не загрузились.<button type="button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></div>}
         {filtered?.length === 0 && <div className="tm-empty-state"><h2>Ничего не найдено</h2><p>Измените поисковый запрос или фильтры.</p><button type="button" className="tm-button tm-button-secondary" onClick={resetFilters}>Сбросить фильтры</button></div>}
@@ -183,7 +181,7 @@ export default function AdminStreamsPage({ role = 'ADMIN' }) {
 
   return <AppShell role={role}>
     <div className="tm-page-heading"><div><h1>Потоки</h1></div>
-      {workspace ? <button className="tm-button tm-button-primary" type="button" disabled>Создать поток</button> : <Link className="tm-button tm-button-primary" to="/create-stream" state={teamNavigation}><span aria-hidden="true">＋</span> Создать поток</Link>}</div>
+      <Link className="tm-button tm-button-primary" to="/create-stream" state={teamNavigation}><span aria-hidden="true">＋</span> Создать поток</Link></div>
     <div className="tm-stream-list-filters"><label><span className="tm-sr-only">Поиск по потоку</span><input type="search" placeholder="Поиск" value={params.get('q') || ''} onChange={event => updateFilter('q', event.target.value)} /></label>
       <details><summary>Фильтры потоков</summary><div className="tm-stream-filter-panel">
         <fieldset><legend>Год потока</legend>{years.map(year => <label key={year}><input type="checkbox" checked={params.getAll('year').includes(year)} onChange={() => updateFilter('year', year, true)} />{year}</label>)}</fieldset>
